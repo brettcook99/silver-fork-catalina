@@ -657,13 +657,28 @@ static const char *multname(int m)
 // speed multiplier ("framespeed", the title bar's): "150 X2". The wheel over
 // the BPM goes through the tempos the multiplier has, over the X value
 // through the multipliers; the left / right button does one step up / down.
+// The plugin shows SYNC there instead while it plays at the DAW's tempo (the
+// default); a click on the title BPM (or on SYNC) switches to BPM, the song's
+// own tempo and multiplier as in the standalone program, and back.
 // Where the X value starts (set when printed)
 static int bpmmultcolumn = -1;
 
-// The mouse on BPM: 1 = on the tempo, 2 = on the multiplier, 0 = neither
+#ifdef GT_PLUGIN
+// SYNC: following the DAW at its tempo (rows on its beats), BPM shows SYNC
+static int bpmsync(void)
+{
+  return (gtsync_enabled) && (!gtsync_bpmmode);
+}
+#endif
+
+// The mouse on BPM: 1 = on the tempo, 2 = on the multiplier, 3 = on the
+// title (plugin: SYNC / BPM switch; SYNC itself too), 0 = none of them
 static int overbpm(void)
 {
   if ((mousey < 35) || (mousey > 36) || (mousex < SPDCOLUMN) || (mousex >= SPDCOLUMN + SPDWIDTH)) return 0;
+#ifdef GT_PLUGIN
+  if ((mousey == 35) || (bpmsync())) return 3;
+#endif
   if ((mousey == 36) && (bpmmultcolumn >= 0) && (mousex >= bpmmultcolumn)) return 2;
   return 1;
 }
@@ -803,15 +818,31 @@ static int bpmtempo(double bpm, int m, int fastest)
 }
 
 #ifdef GT_PLUGIN
-// While following the DAW (SYNC) the rows go with its beats, at its tempo
+// While following the DAW in SYNC the rows go with its beats, at its tempo
+// (in BPM the song keeps its own while the DAW plays)
 static int bpmfollowing(void)
 {
-  return (gtsync_following()) && (gtsync_hostbpm() > 0.0);
+  return (bpmsync()) && (gtsync_following()) && (gtsync_hostbpm() > 0.0);
 }
 
 static double dawbpm(void)
 {
   return gtsync_hostbpm();
+}
+
+// The title BPM (or SYNC) clicked: SYNC <-> BPM. Following the DAW goes on
+// (switched on if the DAW Sync dialog had it off); while the DAW plays the
+// song goes to the place the DAW's position has now
+static void bpmswitch(void)
+{
+  gtsync_bpmmode = bpmsync() ? 1 : 0;
+  gtsync_enabled = 1;
+  gtsync_requestresync();
+  if (gtsync_bpmmode)
+    gui_message("BPM: the song's own tempo, %.1f BPM at %s; the DAW's play, stop and position still lead",
+      currentbpm(), multname(editorInfo.multiplier));
+  else
+    gui_message("SYNC: the song plays at the DAW's tempo, its rows on the DAW's beats (click BPM for its own)");
 }
 #else
 static int bpmfollowing(void)
@@ -958,8 +989,8 @@ void retro_printtitlebar(void)
     int x;
 
 #ifdef GT_PLUGIN
-    // DAW SYNC: the song plays at the host's tempo
-    if ((gtsync_enabled) && (gtsync_hostbpm() > 0.0)) bpm = gtsync_hostbpm();
+    // DAW SYNC in SYNC: the song plays at the host's tempo
+    if ((bpmsync()) && (gtsync_hostbpm() > 0.0)) bpm = gtsync_hostbpm();
 #endif
     whole = (int)(bpm + 0.5);
 
@@ -1517,10 +1548,19 @@ void retro_printstatus(void)
   printtextcentered(RESOCENTER, 36, CEDIT, textbuffer);
 
   // BPM under CHN3 (every RESO, standalone and plugin): the tempo, then the
-  // speed multiplier ("150 X2"). While the plugin follows the DAW (SYNC) the
-  // DAW's tempo plays
+  // speed multiplier ("150 X2"). The plugin shows SYNC while it plays at the
+  // DAW's tempo (the default; a click on BPM switches)
   printblankc(SPDCOLUMN, 35, CNORMAL, SPDWIDTH);
   printblankc(SPDCOLUMN, 36, CNORMAL, SPDWIDTH);
+#ifdef GT_PLUGIN
+  if (bpmsync())
+  {
+    printtextcentered(FXCENTER, 35, CTITLE, "BPM");
+    printtextcentered(FXCENTER, 36, CEDIT, "SYNC");
+    bpmmultcolumn = -1;
+  }
+  else
+#endif
   {
     double bpm = bpmfollowing() ? dawbpm() : currentbpm();
     int whole = (int)(bpm + 0.5);
@@ -1718,6 +1758,16 @@ static int retrowheel(void)
   int c;
 
   // BPM under CHN3: the tempo, or the speed multiplier after it
+#ifdef GT_PLUGIN
+  if (overbpm() == 3)
+  {
+    if (!bpmsync()) bpmwheel(ctrlpressed ? d * 2 : d);
+    else if (gtsync_hostbpm() > 0.0)
+      gui_message("SYNC: the DAW's tempo (%.1f BPM); a click on BPM switches to the song's own", gtsync_hostbpm());
+    else gui_message("SYNC: the DAW's tempo; a click on BPM switches to the song's own");
+    return 1;
+  }
+#endif
   if (overbpm() == 1)
   {
     bpmwheel(ctrlpressed ? d * 2 : d);
@@ -2194,10 +2244,15 @@ void retro_mousecommands(void)
     setresomode(resonext(resomode, (mouseb & MOUSEB_LEFT) ? 1 : -1, 1));
   }
   // BPM: the left button one step faster, the right one slower (the tempo,
-  // or the speed multiplier on the X value)
+  // or the speed multiplier on the X value). In the plugin a click on the
+  // title BPM (or on SYNC) switches between SYNC and BPM
   if ((!prevmouseb) && (mouseb & (MOUSEB_LEFT | MOUSEB_RIGHT)) && (overbpm()))
   {
     int d = (mouseb & MOUSEB_LEFT) ? 1 : -1;
+#ifdef GT_PLUGIN
+    if (overbpm() == 3) bpmswitch();
+    else
+#endif
     if (overbpm() == 2) multwheel(d);
     else bpmwheel(d);
   }

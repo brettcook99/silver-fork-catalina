@@ -132,6 +132,10 @@ void onlinehelp(int standalone,int context)
     "  a click on the BPM sets the tempo",
     "  (F on row 00; CTRL: 2 steps), on",
     "  the X value the multiplier",
+#ifdef GT_PLUGIN
+    "  Plugin: SYNC = the DAW's tempo; a",
+    "  click on BPM: own tempo (and back)",
+#endif
     "0-9 & A-F to enter commands",
     "SPC Play from cursor pos / stop",
     "  (in all editors but song info);",
