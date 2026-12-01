@@ -42,7 +42,9 @@ terms cover the "VST" name; the plugin is free software and isn't sold.
   exactly as in the standalone program; at another tempo the whole C64 frame
   clock follows the DAW's.
 - **RESO X2, X4, X8, X16** (bottom of the screen; click, right-click or wheel)
-  gives 2-16 times the rows per beat; new patterns get 128 rows.
+  gives 2-16 times the rows per beat; new patterns get 128 rows. Going back
+  to fewer rows joins the patterns again (the pieces of split ones too), so
+  they don't get shorter than new ones: 64 rows at RESO OFF.
 - **BPM** under CHN3 shows the tempo and the speed multiplier (framespeed),
   e.g. `150 X2`. While the plugin follows the DAW it shows the DAW's tempo.
   The mouse wheel (or a click) over the X value changes the multiplier, also
