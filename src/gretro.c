@@ -415,9 +415,7 @@ void retro_fxknob(int value)
 #define RESOCENTER 42
 #define RESOCOLUMN (RESOCENTER - 2)
 #define RESOWIDTH 5
-// Under CHN3: SPEED in the plugin with RESO X2 only (where the in-between
-// rows fall while following the DAW, see gtplugin_audio.c), BPM in the
-// standalone program at every RESO (the tempo; the wheel changes it)
+// Under CHN3: BPM and the speed multiplier (see bpmwheel(), multwheel())
 #define SPDCOLUMN (FXCENTER - 4)
 #define SPDWIDTH 9
 #define MSGCOLUMN RX
@@ -471,100 +469,280 @@ static double starttempo(void)
     if ((e >= songlen[editorInfo.esnum][c]) || (order[e] >= MAX_PATT) || (!pattlen[order[e]])) continue;
     row = &pattern[order[e]][0];
     if ((row[2] == CMD_SETTEMPO) && ((row[3] & 0x7f) >= 3)) return row[3] & 0x7f;
-    if ((row[2] == CMD_FUNKTEMPO) && (row[3]) && (row[3] <= MAX_TABLELEN) && (!speedmarker(row[2], row[3])))
+    if ((row[2] == CMD_FUNKTEMPO) && (row[3]) && (row[3] <= MAX_TABLELEN))
       return (ltable[STBL][row[3]-1] + rtable[STBL][row[3]-1]) / 2.0;
   }
   return frames;
 }
 
-// The tempo now: while playing the cursor channel's (funktempo: the average
-// of the two), stopped the one the song starts with
-static double currentbpm(void)
-{
-  double fps = editorInfo.ntsc ? 60.0 : 50.0;
-  double frames;
+static double currentbpm(void);
 
-  if (editorInfo.multiplier) fps *= editorInfo.multiplier;
-  else fps /= 2;
+#ifdef GT_PLUGIN
+#include "plugin/gtplugin.h"
+// The song's own tempo, without the host (DAW SYNC dialog)
+double retro_songbpm(void)
+{
+  return currentbpm();
+}
+// The title bar's SYNC: where it is (set when printed)
+static int tbsyncx = -1;
+// The plugin's menu bar (no menu bar of the system in a plugin): a right
+// click on the title bar shows LOAD, SAVE, IMPORT, EXPORT, EDIT and CLEAR there
+// instead, each a dropdown. Then, as in a system's menu bar, the mouse over
+// an item opens its dropdown (no click needed), and moving along the bar
+// opens the others. Letting go of the right button after holding it or
+// moving chooses the dropdown's entry under the mouse, or with none there
+// puts the title bar back (as a system's context menu does). A quick right
+// click without moving leaves the bar shown, to be clicked: then it goes
+// when the dropdown closes (something chosen in it, a click elsewhere) or,
+// with no dropdown open, at a click elsewhere.
+// A host's editor window may not report a left click while the right button
+// is down, so the standalone program's way (hold the right button, click
+// with the left) isn't needed
+#define TB_MENUS 6
+static const char *tbmenuname[TB_MENUS] = { "LOAD", "SAVE", "IMPORT", "EXPORT", "EDIT", "CLEAR" };
+static int tbmenux[TB_MENUS];
+static int tbmenuopen = 0;        // the menu bar is shown
+static int tbmenuheld = 0;        // the right button that showed it is still down
+static int tbmenupressx = 0;      // where it was pressed
+static int tbmenumoved = 0;       // the mouse has moved since
+static int tbmenudrop = -1;       // the item whose dropdown is open, -1 none
+static Uint32 tbmenupresstime = 0; // when the right button was pressed
+// A right click shorter than this (without moving) leaves the menu bar shown
+#define TBMENUCLICKMS 400
+
+// The menu at column x of the menu bar, -1 if none
+static int tbmenuat(int x)
+{
+  int m;
+
+  for (m = 0; m < TB_MENUS; m++)
+  {
+    if ((x >= tbmenux[m] - 1) && (x <= tbmenux[m] + (int)strlen(tbmenuname[m]))) return m;
+  }
+  return -1;
+}
+
+// Opens item m's dropdown (another one open closes)
+static void tbmenuchoose(int m)
+{
+  tbmenudrop = m;
+  gui_openfilemenu(m, tbmenux[m]);
+}
+
+static void tbmenuclose(void)
+{
+  tbmenuopen = 0;
+  tbmenuheld = 0;
+  tbmenudrop = -1;
+}
+
+// Once per frame (the mouse as getkey() read it last): shows, opens or
+// hides the menu bar
+static void tbmenuupdate(void)
+{
+  int pressed = mouseb & ~prevmouseb;
+  int m;
+
+  if (eamode)
+  {
+    tbmenuclose();
+    return;
+  }
+  if (!tbmenuopen)
+  {
+    if ((pressed & MOUSEB_RIGHT) && (mousey == 0))
+    {
+      int mx = 1;
+
+      for (m = 0; m < TB_MENUS; m++)
+      {
+        tbmenux[m] = mx;
+        mx += (int)strlen(tbmenuname[m]) + 3;
+      }
+      tbmenuopen = 1;
+      tbmenuheld = 1;
+      tbmenupressx = mousex;
+      tbmenupresstime = SDL_GetTicks();
+      tbmenumoved = 0;
+      tbmenudrop = -1;
+    }
+    return;
+  }
+  if ((mousey != 0) || (mousex != tbmenupressx)) tbmenumoved = 1;
+  // (The dropdown has the mouse buttons: the right one as held now)
+  if ((tbmenuheld) && (!(gui_mousebuttonsheld() & MOUSEB_RIGHT)))
+  {
+    tbmenuheld = 0;
+    // Let go after holding or moving: the entry under the mouse is chosen;
+    // nothing chosen, the title bar comes back
+    if ((tbmenumoved) || (SDL_GetTicks() - tbmenupresstime >= TBMENUCLICKMS))
+    {
+      int cmd = (tbmenudrop >= 0) ? gui_filemenuhovered() : -1;
+
+      if (cmd == GTCMD_OPENFILE) cmd_postfile(cmd, gui_filemenuhoveredpath());
+      else if (cmd >= 0) cmd_post(cmd);
+      gui_closefilemenu();
+      tbmenuclose();
+      return;
+    }
+  }
+  m = (mousey == 0) ? tbmenuat(mousex) : -1;
+
+  // A dropdown is open (the mouse buttons go to it): the mouse over another
+  // item opens that one instead. When it closes the menu bar goes too
+  if (tbmenudrop >= 0)
+  {
+    if (gui_filemenushown() < 0) tbmenuclose();
+    else if ((m >= 0) && (m != tbmenudrop)) tbmenuchoose(m);
+    return;
+  }
+  // The mouse over an item opens it, once it has moved (a right click
+  // without moving only shows the menu bar); a click on it too
+  if ((m >= 0) && ((tbmenumoved) || (pressed & MOUSEB_LEFT)))
+  {
+    tbmenuchoose(m);
+    return;
+  }
+  // Any other click hides it
+  if ((pressed) && (!tbmenuheld)) tbmenuclose();
+}
+#endif
+
+// The tempo now (frames a row): while playing the cursor channel's
+// (funktempo: the average of the two), stopped the one the song starts with
+static double nowtempo(void)
+{
   if ((isplaying()) && (!playstarting()))
   {
     CHN *cptr = &chn[editorInfo.epchn];
-    if (cptr->tempo >= 2) frames = cptr->tempo + 1;
-    else frames = (funktable[0] + funktable[1] + 2) / 2.0;
+    if (cptr->tempo >= 2) return cptr->tempo + 1;
+    return (funktable[0] + funktable[1] + 2) / 2.0;
   }
-  else frames = starttempo();
-  if (frames < 1) frames = 1;
-  return fps * 60.0 / (frames * (stepsize > 0 ? stepsize : 4));
+  return starttempo();
 }
 
-// The mouse on SPEED (plugin, RESO X2) / BPM (standalone, every RESO)
-static int overspeed(void)
+// BPM at speed multiplier m (0 = 25 Hz) and a tempo of f frames a row. One
+// beat = one highlighting step (STEPS of rows)
+static double tempobpm(int m, double f)
 {
-#ifdef GT_PLUGIN
-  if (resomode != 2) return 0;
-#endif
-  return (mousey >= 35) && (mousey <= 36) && (mousex >= SPDCOLUMN) && (mousex < SPDCOLUMN + SPDWIDTH);
+  double fps = editorInfo.ntsc ? 60.0 : 50.0;
+
+  if (m) fps *= m;
+  else fps /= 2;
+  if (f < 1) f = 1;
+  return fps * 60.0 / (f * (stepsize > 0 ? stepsize : 4));
 }
 
-#ifdef GT_PLUGIN
-// SPEED (RESO X2, while following the DAW): the place of the in-between row
-// in each pair, as the funktempo command E01 with speed table values $00 /
-// SPEED would make the rows (256 and SPEED frames, 00 = 256)
-static void setspeed(int v)
+// The tempo now in beats per minute
+static double currentbpm(void)
 {
-  int s;
-
-  gtsync_speed = clampvalue(v, 0, 0xff);
-  s = gtsync_speed ? gtsync_speed : 256;
-  gui_message("SPEED %02X: row 2 of each pair at %d%% (DAW SYNC)", gtsync_speed, (int)(25600.0 / (256 + s) + 0.5));
+  return tempobpm(editorInfo.multiplier, nowtempo());
 }
-#else
-// The tempo (frames per row) the song starts with, where starttempo() finds
-// it: a tempo command on the first row (funktempo becomes a tempo), else the
-// tempo instrument ($3F). A song with neither (RESO OFF, no tempo command)
-// gets a tempo command on the first row of the first track whose command
-// column is empty there. Returns 0 if there was no room for one
+
+// The speed multiplier as BPM shows it: X1-X16, or 25HZ
+static const char *multname(int m)
+{
+  // (Two of them in one message: two buffers in turn)
+  static char text[2][8];
+  static int turn = 0;
+
+  turn ^= 1;
+  if (m) sprintf(text[turn], "X%d", m);
+  else strcpy(text[turn], "25HZ");
+  return text[turn];
+}
+
+// BPM under CHN3 (standalone and plugin, every RESO): the tempo, then the
+// speed multiplier ("framespeed", the title bar's): "150 X2". The wheel over
+// the BPM goes through the tempos the multiplier has, over the X value
+// through the multipliers; the left / right button does one step up / down.
+// Where the X value starts (set when printed)
+static int bpmmultcolumn = -1;
+
+// The mouse on BPM: 1 = on the tempo, 2 = on the multiplier, 0 = neither
+static int overbpm(void)
+{
+  if ((mousey < 35) || (mousey > 36) || (mousex < SPDCOLUMN) || (mousex >= SPDCOLUMN + SPDWIDTH)) return 0;
+  if ((mousey == 36) && (bpmmultcolumn >= 0) && (mousex >= bpmmultcolumn)) return 2;
+  return 1;
+}
+
+#define CONTROL_BPM (FXNUM + 1)
+#define CONTROL_MULT (FXNUM + 2)
+#define MAXMULTIPLIER 16                   // The speed multiplier goes up to 16x
+
+// The pattern channel c starts the current subtune with, -1 if none
+static int firstpattern(int c)
+{
+  unsigned char *order = songorder[editorInfo.esnum][c];
+  int e = 0;
+
+  while ((e < songlen[editorInfo.esnum][c]) && (order[e] >= MAX_PATT) && (order[e] < LOOPSONG)) e++;
+  if ((e >= songlen[editorInfo.esnum][c]) || (order[e] >= MAX_PATT) || (!pattlen[order[e]])) return -1;
+  return order[e];
+}
+
+// The tempo (frames per row) the song starts with, as the tempo command Fxx
+// on the song's first row: the tempo (or funktempo) command there gets it,
+// else one goes into the first track whose command column is empty there.
+// The tempo instrument ($3F, RESO's mark too) gets it as well, so that the
+// two agree. Returns 1 with Fxx there, 2 with only the tempo instrument, 0
+// if neither could take it
 static int setstarttempo(int f)
 {
-  int freep = -1;
+  int freep = -1, done = 0;
   int c;
 
-  for (c = 0; c < MAX_CHN; c++)
+  for (c = 0; (c < MAX_CHN) && (!done); c++)
   {
-    unsigned char *order = songorder[editorInfo.esnum][c];
-    int e = 0;
+    int p = firstpattern(c);
     unsigned char *row;
 
-    while ((e < songlen[editorInfo.esnum][c]) && (order[e] >= MAX_PATT) && (order[e] < LOOPSONG)) e++;
-    if ((e >= songlen[editorInfo.esnum][c]) || (order[e] >= MAX_PATT) || (!pattlen[order[e]])) continue;
-    row = &pattern[order[e]][0];
+    if (p < 0) continue;
+    row = &pattern[p][0];
     if (((row[2] == CMD_SETTEMPO) && ((row[3] & 0x7f) >= 3)) ||
-      ((row[2] == CMD_FUNKTEMPO) && (row[3]) && (row[3] <= MAX_TABLELEN) && (!speedmarker(row[2], row[3]))))
+      ((row[2] == CMD_FUNKTEMPO) && (row[3]) && (row[3] <= MAX_TABLELEN)))
     {
-      undoAreaSetCheckForChange(UNDO_AREA_PATTERN, order[e], UNDO_AREA_DIRTY_CHECK);
+      undoAreaSetCheckForChange(UNDO_AREA_PATTERN, p, UNDO_AREA_DIRTY_CHECK);
       if (row[2] == CMD_FUNKTEMPO) row[3] = 0;
       row[2] = CMD_SETTEMPO;
       row[3] = (row[3] & 0x80) | f;
-      return 1;
+      done = 1;
     }
-    if ((freep < 0) && (!row[2]) && (!row[3])) freep = order[e];
+    else if ((freep < 0) && (!row[2]) && (!row[3])) freep = p;
+  }
+  if ((!done) && (freep >= 0))
+  {
+    undoAreaSetCheckForChange(UNDO_AREA_PATTERN, freep, UNDO_AREA_DIRTY_CHECK);
+    pattern[freep][2] = CMD_SETTEMPO;
+    pattern[freep][3] = f;
+    done = 1;
   }
   if ((instr[MAX_INSTR-1].ad >= 2) && (!(instr[MAX_INSTR-1].ptr[WTBL])))
   {
     undoAreaSetCheckForChange(UNDO_AREA_INSTRUMENTS, MAX_INSTR-1, UNDO_AREA_DIRTY_CHECK);
     instr[MAX_INSTR-1].ad = f;
-    return 1;
+    if (!done) done = 2;
   }
-  if (freep < 0) return 0;
-  undoAreaSetCheckForChange(UNDO_AREA_PATTERN, freep, UNDO_AREA_DIRTY_CHECK);
-  pattern[freep][2] = CMD_SETTEMPO;
-  pattern[freep][3] = f;
-  return 1;
+  return done;
 }
 
-static void wheelundo(GTUNDO_OBJECT *ed, int top, int control);
-#define CONTROL_BPM (FXNUM + 1)
-#define BPMMULTIPLIERS 16                  // The speed multiplier goes up to 16x
+// Tempo f for the song's start (setstarttempo()) and, while playing, every
+// channel at once
+static int applytempo(int f)
+{
+  int stored = setstarttempo(f);
+  int c;
+
+  if (isplaying())
+  {
+    sound_lockplayer();
+    for (c = 0; c < MAX_CHN; c++) chn[c].tempo = f - 1;
+    sound_unlockplayer();
+  }
+  return stored;
+}
 
 // The highest HR/gate timer of the instruments the patterns use, instrument
 // 1 (each channel starts with it) and the cursor's (notes played get it):
@@ -600,150 +778,151 @@ static int highestgatetimer(int *ins)
   return (g < 0) ? 0 : g;
 }
 
-// The fewest frames a row the BPM goes to: 3 (the player's least), more
-// than the highest gate timer, and 6 with 4 rows a beat (24 frames a beat
-// at any STEPS): so each speed multiplier reaches 125 BPM times itself (PAL,
-// NTSC 150), and faster needs the next multiplier
-#define BPMFRAMESABEAT 24
+// The fewest frames a row: 3 (the player's least) and more than the highest
+// gate timer
 static int fastesttempo(int *gatelimited, int *ins)
 {
-  int s = (stepsize > 0) ? stepsize : 4;
-  int f = (BPMFRAMESABEAT + s - 1) / s;
   int g = highestgatetimer(ins) + 1;
 
-  *gatelimited = (g > f) && (g > 3);
-  if (f < g) f = g;
-  if (f < 3) f = 3;
-  return f;
+  *gatelimited = (g > 3);
+  return (g > 3) ? g : 3;
 }
 
-// BPM at speed multiplier m (0 = 25 Hz) and a tempo of f frames a row
-static double tempobpm(int m, double f)
+// The tempo that plays bpm at speed multiplier m (the nearest; at least the
+// fastest, at most $7F)
+static int bpmtempo(double bpm, int m, int fastest)
 {
   double fps = editorInfo.ntsc ? 60.0 : 50.0;
+  int f;
 
   if (m) fps *= m;
   else fps /= 2;
-  return fps * 60.0 / (f * (stepsize > 0 ? stepsize : 4));
+  if (bpm <= 0.0) return fastest;
+  f = (int)(fps * 60.0 / (bpm * (stepsize > 0 ? stepsize : 4)) + 0.5);
+  return clampvalue(f, fastest, 0x7f);
 }
 
-// The BPM values the wheel goes through: each speed multiplier m from 1x to
-// 16x with its tempos from the fastest down to 127 frames a row (1x), or (2x
-// on) down to where the multiplier before it reaches. The step after bpm,
-// faster (d > 0) or slower: its multiplier and tempo. Returns 0 if there is
-// none (the fastest, the slowest)
-static int nextbpm(double bpm, int d, int fastest, int *mult, int *tempo)
+#ifdef GT_PLUGIN
+// While following the DAW (SYNC) the rows go with its beats, at its tempo
+static int bpmfollowing(void)
 {
-  int m, f, found = 0;
-  double best = 0.0;
-
-  for (m = 1; m <= BPMMULTIPLIERS; m++)
-  {
-    double below = (m > 1) ? tempobpm(m - 1, fastest) : 0.0;
-
-    for (f = fastest; f <= 0x7f; f++)
-    {
-      double b = tempobpm(m, f);
-
-      if (b <= below + 0.0001) break;
-      if ((d > 0) ? (b > bpm + 0.0001) && ((!found) || (b < best)) : (b < bpm - 0.0001) && ((!found) || (b > best)))
-      {
-        best = b;
-        *mult = m;
-        *tempo = f;
-        found = 1;
-      }
-    }
-  }
-  return found;
+  return (gtsync_following()) && (gtsync_hostbpm() > 0.0);
 }
 
-// BPM (standalone, every RESO): the wheel goes a step faster or slower
-// (CTRL: two steps) through the BPM values the player has: the tempo (frames
-// a row) as tempo commands set it, and past 125 BPM (1x, PAL; NTSC 150) the
-// speed multiplier, as Scott asked: 2x up to 250 BPM, 3x to 375 and so on up
-// to 16x; slower the multiplier comes down again. The multiplier makes
-// everything faster (tables, vibrato...), as the title bar's does. A 25 Hz
-// song keeps 25 Hz and only its tempo changes. While playing every channel
-// gets the tempo at once; the song starts with it too
+static double dawbpm(void)
+{
+  return gtsync_hostbpm();
+}
+#else
+static int bpmfollowing(void)
+{
+  return 0;
+}
+
+static double dawbpm(void)
+{
+  return 0.0;
+}
+#endif
+
+// BPM: the wheel goes a step faster or slower (CTRL: two steps) through
+// every tempo the speed multiplier has: one frame a row less or more, from
+// the fastest (3 frames, or more than the gate timers) to $7F. The
+// multiplier stays (the X value next to BPM changes it). The tempo goes into
+// the song as the tempo command Fxx on its first row (setstarttempo()), and
+// while playing every channel gets it at once. While the plugin follows the
+// DAW the rows go with the DAW's beats: the tempo then sets how many frames
+// a row has (how fast tables and vibrato go along the rows), and it is what
+// the song plays at without the DAW
 static void bpmwheel(int d)
 {
   GTUNDO_OBJECT *ed;
-  double now, bpm;
-  int top, f, c, stored, m, gatelimited, ins, step, fastest;
-  int n = (d > 0) ? d : -d;
-  char mult[8];
+  double now = nowtempo();
+  int cur = (int)(now + 0.5);
+  int m = editorInfo.multiplier;
+  int top, f, stored, gatelimited, ins, fastest;
+  double bpm;
 
-  if ((isplaying()) && (!playstarting()))
-  {
-    CHN *cptr = &chn[editorInfo.epchn];
-    now = (cptr->tempo >= 2) ? cptr->tempo + 1 : (funktable[0] + funktable[1] + 2) / 2.0;
-  }
-  else now = starttempo();
   fastest = fastesttempo(&gatelimited, &ins);
-  m = editorInfo.multiplier;
-  f = (int)(now + 0.5);
-  if (!m)
-  {
-    f = clampvalue(f - d, fastest, 0x7f);
-    step = (f != (int)(now + 0.5)) || (now != (int)now);
-  }
-  else
+  // Up (d > 0) is faster: fewer frames a row
+  f = clampvalue(cur - d, fastest, 0x7f);
+  if ((f == cur) && (now == (double)cur))
   {
     bpm = tempobpm(m, now);
-    for (step = 0; step < n; step++)
-    {
-      if (!nextbpm(bpm, d, fastest, &m, &f)) break;
-      bpm = tempobpm(m, f);
-    }
-  }
-  // Nowhere to go
-  if (!step)
-  {
-    bpm = tempobpm(m, now);
-    if (d < 0) gui_message("%.1f BPM is the slowest", bpm);
+    if (d < 0) gui_message("%.1f BPM (F%02X) is the slowest at %s", bpm, f, multname(m));
     else if (gatelimited)
-      gui_message("%.1f BPM is the fastest: instrument %02X has HR/gate timer %02X", bpm, ins, instr[ins].gatetimer & 0x3f);
-    else gui_message("%.1f BPM is the fastest", bpm);
+      gui_message("%.1f BPM (F%02X) is the fastest at %s: instrument %02X has HR/gate timer %02X", bpm, f,
+        multname(m), ins, instr[ins].gatetimer & 0x3f);
+    else gui_message("%.1f BPM (F%02X) is the fastest at %s", bpm, f, multname(m));
     return;
   }
   top = currentUndoPosition;
   ed = undoCreateEditorInfo();
-  if (m != (int)editorInfo.multiplier)
-  {
-    editorInfo.multiplier = m;
-    multipliersync();
-  }
-  stored = setstarttempo(f);
-  if (isplaying())
-  {
-    sound_lockplayer();
-    for (c = 0; c < MAX_CHN; c++) chn[c].tempo = f - 1;
-    sound_unlockplayer();
-  }
+  stored = applytempo(f);
   wheelundo(ed, top, CONTROL_BPM);
   bpm = tempobpm(m, f);
-  if (m) sprintf(mult, "%dx", m);
-  else strcpy(mult, "25 Hz");
-  if (!stored)
-    gui_message("%.1f BPM (tempo %d, %s) until stopped: no room for a tempo command on row 00", bpm, f, mult);
+  if (bpmfollowing())
+    gui_message("Song %.1f BPM (F%02X, %d frames a row at %s); SYNC plays the DAW's tempo", bpm, f, f, multname(m));
+  else if (!stored)
+    gui_message("%.1f BPM (%d frames a row at %s) until stopped: no room for F%02X on row 00", bpm, f, multname(m), f);
   else
-    gui_message("%.1f BPM (tempo %d frames a row, %s)", bpm, f, mult);
+    gui_message("%.1f BPM: F%02X (%d frames a row at %s)", bpm, f, f, multname(m));
 }
-#endif
 
-// MIDI CC 90 with the mouse on SPEED (plugin, RESO X2): sets it, 0-127 over
-// $00-$FF. Returns 0 if the mouse isn't there (the effects knob then)
-int retro_speedknob(int value)
+// The speed multiplier ("framespeed", 0 = 25 Hz, up to 16x) becomes m: also
+// while playing (the sound goes on). The tempo stays, so the song plays that
+// much faster or slower and its tables, vibrato... with it (BPM shows it).
+// While the plugin follows the DAW (SYNC) the rows stay with the DAW's beats:
+// then the tempo becomes the one that plays the DAW's BPM at the new
+// multiplier, so each row gets that many more (or fewer) frames and the
+// tables, vibrato... go that much faster along the rows. One undo step a
+// turn of the wheel. The title bar's multiplier and SHIFT+F5 / F6 come here
+void retro_setframespeed(int m)
 {
-#ifdef GT_PLUGIN
-  if (!overspeed()) return 0;
-  setspeed((clampvalue(value, 0, 127) * 0xff + 63) / 127);
-  return 1;
-#else
-  (void)value;
-  return 0;
-#endif
+  int top = currentUndoPosition;
+  int old = editorInfo.multiplier;
+  int gatelimited, ins, f = 0, follow = bpmfollowing();
+  double hostbpm = 0.0;
+
+  m = clampvalue(m, 0, MAXMULTIPLIER);
+  if (m == old)
+  {
+    if (m) gui_message("%s is the fastest speed multiplier", multname(m));
+    else gui_message("25 Hz is the slowest speed multiplier");
+    return;
+  }
+  if (follow)
+  {
+    hostbpm = dawbpm();
+    f = bpmtempo(hostbpm, m, fastesttempo(&gatelimited, &ins));
+  }
+  // A new start tempo goes into the song: one undo step with the multiplier
+  if ((follow) && ((int)(starttempo() + 0.5) != f))
+  {
+    GTUNDO_OBJECT *ed = undoCreateEditorInfo();
+    editorInfo.multiplier = m;
+    multipliersync();
+    applytempo(f);
+    wheelundo(ed, top, CONTROL_MULT);
+  }
+  else
+  {
+    undoCreateEditorInfoBackup();
+    editorInfo.multiplier = m;
+    multipliersync();
+    if (follow) applytempo(f);
+    undoAddEditorSettingsToList();
+  }
+  if (follow)
+    gui_message("%s: %d frames a row (F%02X) at the DAW's %.1f BPM", multname(m), f, f, hostbpm);
+  else
+    gui_message("%s: %.1f BPM (%s before: %.1f)", multname(m), currentbpm(), multname(old), tempobpm(old, nowtempo()));
+}
+
+// The X value next to BPM: the wheel / a click goes d multipliers on
+static void multwheel(int d)
+{
+  retro_setframespeed(clampvalue((int)editorInfo.multiplier + d, 0, MAXMULTIPLIER));
 }
 
 static const char *titlebarlabel(void)
@@ -775,8 +954,14 @@ void retro_printtitlebar(void)
   {
     double bpm = currentbpm();
     char text[16];
-    int whole = (int)(bpm + 0.5);
+    int whole;
     int x;
+
+#ifdef GT_PLUGIN
+    // DAW SYNC: the song plays at the host's tempo
+    if ((gtsync_enabled) && (gtsync_hostbpm() > 0.0)) bpm = gtsync_hostbpm();
+#endif
+    whole = (int)(bpm + 0.5);
 
     if ((bpm >= 1000.0) || ((bpm - whole < 0.05) && (whole - bpm < 0.05)))
       snprintf(text, sizeof text, "%d BPM", whole);
@@ -784,6 +969,13 @@ void retro_printtitlebar(void)
       snprintf(text, sizeof text, "%.1f BPM", bpm);
     x = TB_BPM + TB_BPMWIDTH - (int)strlen(text);
     printtext(x, 0, 15+16, text);
+#ifdef GT_PLUGIN
+    // SYNC before it: green while following the host's transport, white
+    // when on, grey when off. A click opens the DAW SYNC settings
+    x -= 5;
+    tbsyncx = x;
+    printtext(x, 0, (gtsync_following() ? 13 : gtsync_enabled ? fg_active : fg_inactive) + 16, "SYNC");
+#endif
 
     if (!strlen(loadedsongfilename))
       sprintf(textbuffer, "%s", programname);
@@ -850,6 +1042,13 @@ void retro_printtitlebar(void)
 // between the tracker and the SID designer
 void retro_titlebarclick(int x)
 {
+#ifdef GT_PLUGIN
+  if ((tbsyncx >= 0) && (x >= tbsyncx) && (x <= tbsyncx + 3))
+  {
+    gui_opendawsync();
+    return;
+  }
+#endif
   if ((x >= TB_FV) && (x <= TB_FV + 1))
   {
     undoCreateEditorInfoBackup();
@@ -883,18 +1082,10 @@ void retro_titlebarclick(int x)
     do_sound_init();
   }
   if ((x >= TB_HR + 3) && (x <= TB_HR + 6)) gui_edithradsr();
-  if ((x >= TB_MULT) && (x <= TB_MULT + 1))
-  {
-    undoCreateEditorInfoBackup();
-    prevmultiplier();
-    undoAddEditorSettingsToList();
-  }
-  if ((x >= TB_MULT + 2) && (x <= TB_MULT + 3))
-  {
-    undoCreateEditorInfoBackup();
-    nextmultiplier();
-    undoAddEditorSettingsToList();
-  }
+  // The speed multiplier: the left half fewer, the right half more (with
+  // undo, see retro_setframespeed())
+  if ((x >= TB_MULT) && (x <= TB_MULT + 1)) prevmultiplier();
+  if ((x >= TB_MULT + 2) && (x <= TB_MULT + 3)) nextmultiplier();
   if ((x >= TB_INT) && (x <= TB_INT + 2))
   {
     interpolate ^= 1;
@@ -918,6 +1109,22 @@ void retro_printstatus(void)
   int cc = cursorcolortable[cursorflash];
   menu = 0;
 
+#ifdef GT_PLUGIN
+  tbmenuupdate();
+  menu = tbmenuopen;
+  if (!menu)
+    retro_printtitlebar();
+  else
+  {
+    int m;
+
+    printblankc(0, 0, 15+16, MAX_COLUMNS);
+    for (m = 0; m < TB_MENUS; m++)
+      printtext(tbmenux[m], 0, 15+16, tbmenuname[m]);
+    // The item whose dropdown is open: highlighted
+    if (tbmenudrop >= 0) printbg(tbmenux[tbmenudrop] - 1, 0, 9, (int)strlen(tbmenuname[tbmenudrop]) + 2);
+  }
+#else
   if ((mouseb > MOUSEB_LEFT) && (mousey <= 1) && (!eamode)) menu = 1;
 
   if (!menu)
@@ -928,6 +1135,7 @@ void retro_printstatus(void)
     printblankc(0, 0, 15+16, MAX_COLUMNS);
     printtext(0, 0, 15+16, " PLAY | PLAYPOS | PLAYPATT | STOP | LOAD | SAVE | PACK/RL | HELP | CLEAR | QUIT | A-A+ | FULL | VIEW");
   }
+#endif
 
   // Following the playback is done by followplayback() in the main loop
 
@@ -1306,25 +1514,22 @@ void retro_printstatus(void)
   printtextcentered(RESOCENTER, 35, CTITLE, "RESO");
   printtextcentered(RESOCENTER, 36, CEDIT, (resomode == 3) ? "X3" : (resomode == 2) ? "X2" : "OFF");
 
-  // SPEED under CHN3 with X2 (plugin), BPM there at every RESO (standalone)
+  // BPM under CHN3 (every RESO, standalone and plugin): the tempo, then the
+  // speed multiplier ("150 X2"). While the plugin follows the DAW (SYNC) the
+  // DAW's tempo plays
   printblankc(SPDCOLUMN, 35, CNORMAL, SPDWIDTH);
   printblankc(SPDCOLUMN, 36, CNORMAL, SPDWIDTH);
-#ifdef GT_PLUGIN
-  if (resomode == 2)
-#endif
   {
-#ifdef GT_PLUGIN
-    printtextcentered(FXCENTER, 35, CTITLE, "SPEED");
-    sprintf(textbuffer, "%02X", gtsync_speed & 0xff);
-#else
-    double bpm = currentbpm();
+    double bpm = bpmfollowing() ? dawbpm() : currentbpm();
     int whole = (int)(bpm + 0.5);
+    char num[16];
 
     printtextcentered(FXCENTER, 35, CTITLE, "BPM");
-    if ((bpm - whole < 0.05) && (whole - bpm < 0.05)) sprintf(textbuffer, "%d", whole);
-    else sprintf(textbuffer, "%.1f", bpm);
-#endif
+    if ((bpm >= 1000.0) || ((bpm - whole < 0.05) && (whole - bpm < 0.05))) sprintf(num, "%d", whole);
+    else sprintf(num, "%.1f", bpm);
+    sprintf(textbuffer, "%s %s", num, multname(editorInfo.multiplier));
     printtextcentered(FXCENTER, 36, CEDIT, textbuffer);
+    bpmmultcolumn = FXCENTER - (int)strlen(textbuffer) / 2 + (int)strlen(num) + 1;
   }
 
   if (editorInfo.multiplier)
@@ -1510,14 +1715,15 @@ static int retrowheel(void)
   int d = -mousewheel;
   int c;
 
-  // SPEED (plugin, RESO X2) / BPM (standalone) under CHN3
-  if (overspeed())
+  // BPM under CHN3: the tempo, or the speed multiplier after it
+  if (overbpm() == 1)
   {
-#ifdef GT_PLUGIN
-    setspeed(gtsync_speed + d * (shiftpressed ? 16 : 1));
-#else
     bpmwheel(ctrlpressed ? d * 2 : d);
-#endif
+    return 1;
+  }
+  if (overbpm() == 2)
+  {
+    multwheel(d);
     return 1;
   }
 
@@ -1976,7 +2182,19 @@ void retro_mousecommands(void)
   {
     setresomode((resomode == 1) ? 2 : 1);
   }
+  // BPM: the left button one step faster, the right one slower (the tempo,
+  // or the speed multiplier on the X value)
+  if ((!prevmouseb) && (mouseb & (MOUSEB_LEFT | MOUSEB_RIGHT)) && (overbpm()))
+  {
+    int d = (mouseb & MOUSEB_LEFT) ? 1 : -1;
+    if (overbpm() == 2) multwheel(d);
+    else bpmwheel(d);
+  }
   // Titlebar actions
+#ifdef GT_PLUGIN
+  // (the menu bar: tbmenuupdate())
+  if ((!tbmenuopen) && (mousey == 0) && (!prevmouseb) && (mouseb == MOUSEB_LEFT)) retro_titlebarclick(mousex);
+#else
   if (!menu)
   {
     if ((mousey == 0) && (!prevmouseb) && (mouseb == MOUSEB_LEFT)) retro_titlebarclick(mousex);
@@ -2017,4 +2235,5 @@ void retro_mousecommands(void)
         gui_openviewmenu();
     }
   }
+#endif
 }

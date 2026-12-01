@@ -525,55 +525,47 @@ RESO X2 (songs made with the earlier DOUBLE button open as X2) and holds the
 tempo the song starts with. Each change is one undo step. X3 (three times the
 rows) is gone; a song made with it still shows X3 and a click turns it off.
 
-Under CHN3 the standalone program shows BPM, at every RESO: the song's
-tempo, and the mouse wheel over it changes it, also while the song plays
-(CTRL+wheel: two steps at a time). As with tempo commands the steps are whole
-frames per row, so the BPM goes in the steps the player has. At 1x the
-fastest is 125 BPM on PAL (150 on NTSC; six frames a row with the highlight
-step 4); faster, the speed multiplier in the title bar goes up with it: 2x
-goes up to 250 BPM (136.4, 150, 166.7, 187.5, 214.3, 250), 3x to 375 and so
-on up to 2000 BPM at 16x. Slower, the multiplier comes down again, and below
-125 BPM it is 1x (107.1, 93.8, 83.3... BPM). The multiplier runs the whole
-player that many times a frame, so the instruments' tables, vibrato and
-slides go faster too, as with the title bar's multiplier. A song at 25 Hz
-stays at 25 Hz. A row is read when a channel's frame count reaches the gate
-timer of its instrument, so the tempo always stays more frames than the
-highest HR/gate timer of the instruments the song uses (new instruments get
-2 per 1x of multiplier): the message names the instrument when that is what
-stops the BPM. The song starts with the new tempo too: its tempo command on
-the first row, or else the tempo of instrument $3F. A song with neither gets
-a tempo command (F) on the first row of the first track whose command column
-is empty there. The multiplier is saved with the song. Each turn of the
-wheel is one undo step (quick turns together).
+Under CHN3 BPM shows the song's tempo and, after it, the speed multiplier
+(the title bar's, also called framespeed or multispeed): "150 X2". They work
+the same in the standalone program and the plugin, at every RESO, also while
+the song plays:
+- The mouse wheel over the BPM value (or a click: left = faster, right =
+  slower; CTRL+wheel: two steps) goes through every tempo the multiplier
+  has, one frame per row at a time: at X1 on PAL with the highlight step 4
+  that is 250 BPM (3 frames a row), 187.5, 150, 125, 107.1, 93.8... down to
+  $7F frames a row. The multiplier stays as it is: to go faster than its
+  fastest tempo, turn the X value up. A row is read when a channel's frame
+  count reaches the gate timer of its instrument, so the tempo always stays
+  more frames than the highest HR/gate timer of the instruments the song
+  uses: the message names the instrument when that is what stops the BPM.
+  The tempo goes into the song as the tempo command Fxx on its first row
+  (the tempo or funktempo command there, else in the first track whose
+  command column is empty there); instrument $3F gets it too when it holds
+  the start tempo (RESO). Each turn of the wheel is one undo step (quick
+  turns together).
+- The mouse wheel over the X value (or a click) changes the speed multiplier
+  from 25HZ through X1 to X16, as the title bar and SHIFT+F5 / F6 do. The
+  tempo stays, so the song plays that much faster or slower and BPM shows
+  it (a song with no tempo command and no tempo instrument starts at 6
+  frames a row times the multiplier, so it keeps its BPM). The player runs
+  that many times a frame, so the instruments' tables, vibrato and slides go
+  faster too. The sound goes on, without a restart. The multiplier is saved
+  with the song.
+In the plugin, while it follows the DAW (DAW SYNC), BPM shows the DAW's
+tempo and the rows stay with the DAW's beats. A new multiplier then also
+gives the song the tempo that plays the DAW's BPM at it (Fxx on the first
+row, at once): at 150 BPM X1 has 6 frames a row and X2 has 10, so the
+tables, vibrato and slides go twice as fast along the rows, as they would
+at 150 BPM X2 in the standalone program. The BPM wheel there sets the song's
+own tempo (without the DAW, in the standalone program, in an export): the
+rows still follow the DAW, with that many frames each.
 
-In the plugin, with X2, the control under CHN3 is SPEED: the right value of
-the speed table's row 01 (SPEEDTBL 01), which X2 sets to 00 32 when the row
-is empty. If the song uses row 01 itself (an instrument's vibrato or a
-portamento / vibrato command), X2 first moves the song's speed table down
-one row, the instruments and commands with it, so it sounds the same. As
-the standalone program's BPM puts a tempo command on the song's first row,
-SPEED puts the funktempo command E01 there (row 00, in the first channel
-whose command column is empty), and the row works as E01 would: the two rows
-of each pair (the beat's row from before X2 and the one put in between) are
-no longer equally long. The first lasts the left value's frames and the
-second the right value's (00 = 256), so the in-between row starts at left /
-(left + right) of the pair: 00 32 puts it at 84%, 00 80 at 67% (triplet
-swing), 00 00 in the middle (even). X2 puts E01 there when it switches on,
-and so does turning SPEED (the first turn of a song without it only puts it
-back); without E01 on row 00 the rows are even and SPEED shows --. While
-following the DAW (DAW SYNC) the pair keeps the DAW's beat; otherwise it
-keeps the song's own tempo. Notes recorded go to the nearest row of that
-grid, so off-beat and shuffled playing lands on the in-between rows. The
-song's instruments' tables run at their own speed: with X2 the player never
-takes E01 for a funktempo (its 256-frame rows), and an exported SID / PRG
-leaves it out. RESO OFF takes E01 out of the patterns again. Turn the mouse
-wheel over SPEED (SHIFT: 16 at a time) or a MIDI knob sending CC 90 (0-127
-over 00-FF) while the mouse is over it, also while the song plays; the
-table's cursor goes to row 01. Typing in the speed table changes SPEED too,
-and the value is saved with the song. A song that comes with X2 and uses row
-01 itself shows SPEED -- and plays its rows evenly; turning the wheel over
-SPEED then moves its speed table down as X2 does (CTRL+Z undoes). Projects
-saved before E01 was put there get it when they are opened.
+The plugin had a SPEED control under CHN3 with RESO X2 (2026-11-24 to
+11-30): it is gone, and the plugin leaves the speed table and E01 alone
+again. SPEED put the funktempo command E01 on the song's first row and used
+the speed table's row 01 (00 xx); a song saved with it gets those E01s
+taken out when it is opened (and the row, when it is the table's only one
+and nothing else uses it), so it plays as it did.
 
 X2 doesn't switch on if a pattern in use would get more than 128 rows (more
 than 64 rows), if a tempo would give rows shorter than 3 frames (X2 needs a
