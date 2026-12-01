@@ -1332,6 +1332,7 @@ extern "C" void gui_frame(int textscreen)
   beginframe(textscreen);
   updatemeters(io.DeltaTime);
   drawall(textscreen);
+  gui_designerccservice();
   // The classic screen has black margins around it
   endframe(retromode ? IM_COL32(0, 0, 0, 255) : theme.bgdeep);
 #ifdef GT_PLUGIN

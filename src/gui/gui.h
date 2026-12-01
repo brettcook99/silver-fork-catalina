@@ -84,6 +84,12 @@ void gui_designermidi(int noteon, int noteoff);
 // (CC 73), decay (75), sustain (70, 76 or 20), release (72), filter cutoff
 // (74), resonance (71), filter type (4) and filter voice (7), values 0-127
 void gui_designermidicc(int cc, int value);
+// The same knobs in the tracker: CC 73/75/70/76/72 the envelope, CC 74 the
+// cutoff, CC 71 the resonance of the tracker's instrument. Returns 0 for
+// another CC
+int gui_trackermidicc(int cc, int value);
+// Every frame: ends a knob's undo step after a pause
+void gui_designerccservice(void);
 
 // A hash of the song data (to see whether it changed)
 unsigned long long gui_songhash(void);

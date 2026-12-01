@@ -74,7 +74,9 @@ terms cover the "VST" name; the plugin is free software and isn't sold.
   CTRL+SHIFT+RETURN (CMD+SHIFT+RETURN on macOS) enters a keyoff. Other
   channels and the CC knobs work as a MIDI keyboard does in the standalone
   program (CC 60 chooses the instrument, CC 90 sets the value of the effect
-  picked in the middle panel).
+  picked in the middle panel, CC 73 / 75 / 70 or 76 / 72 the instrument's
+  attack / decay / sustain / release, CC 74 its filter cutoff and CC 71 the
+  resonance).
 - **Patches**: a program change (the patch chosen on a DAW's MIDI track)
   makes that MIDI channel's notes play and record with that instrument:
   patch 1 = instrument 01, patch 3 = instrument 03 ... up to 63 = 3F. So MIDI

@@ -145,6 +145,10 @@ static const char *hint = NULL;
 static const char *focushint = NULL;
 static bool editopen = false;
 static Uint32 cctime = 0;             // When a MIDI knob last changed something
+// The knobs turned in the tracker (gui_trackermidicc()): the oscillators
+// count as heard whatever is muted, and the messages name the instrument
+static bool trackerknob = false;
+static char ccprefix[16] = "";
 #define CCPAUSE 600                   // ms: a pause that ends a knob's undo step
 
 // The instrument browser's try-out (preview): the instrument tried is loaded
@@ -233,6 +237,7 @@ static void bindpatch(void)
 // channel muted (CTRL+[ ] \ as in the tracker)
 static bool muted(int k)
 {
+  if (trackerknob) return false;
   return (oscmute[k]) || (chn[k].mute);
 }
 
@@ -3126,7 +3131,7 @@ extern "C" void gui_designermidicc(int cc, int value)
     if (any)
     {
       cctime = SDL_GetTicks();
-      gui_message("%s %X (MIDI CC %d)", names[part], v, cc);
+      gui_message("%s%s %X (MIDI CC %d)", ccprefix, names[part], v, cc);
     }
     return;
   }
@@ -3153,8 +3158,8 @@ extern "C" void gui_designermidicc(int cc, int value)
     if (cc == 4) ltable[FTBL][row] = (unsigned char)((ltable[FTBL][row] & ~0x70) | v);
     else rtable[FTBL][row] = (unsigned char)((rtable[FTBL][row] & ~7) | v);
     cctime = SDL_GetTicks();
-    if (cc == 4) gui_message("FILTER %s (MIDI CC 4)", types[sel]);
-    else gui_message("FILTER VOICE %d (MIDI CC 7)", sel + 1);
+    if (cc == 4) gui_message("%sFILTER %s (MIDI CC 4)", ccprefix, types[sel]);
+    else gui_message("%sFILTER VOICE %d (MIDI CC 7)", ccprefix, sel + 1);
     return;
   }
   {
@@ -3172,7 +3177,35 @@ extern "C" void gui_designermidicc(int cc, int value)
     if (cc == 74) rtable[FTBL][row] = (unsigned char)v;
     else rtable[FTBL][row] = (unsigned char)((rtable[FTBL][row] & 0x0f) | (v << 4));
     cctime = SDL_GetTicks();
-    if (cc == 74) gui_message("CUTOFF %02X (MIDI CC 74)", v);
-    else gui_message("RESONANCE %X (MIDI CC 71)", v);
+    if (cc == 74) gui_message("%sCUTOFF %02X (MIDI CC 74)", ccprefix, v);
+    else gui_message("%sRESONANCE %X (MIDI CC 71)", ccprefix, v);
   }
+}
+
+// MIDI knobs in the tracker, as in the SID designer: CC 73 attack, CC 75
+// decay, CC 70 or 76 sustain, CC 72 release (0-127 = 0-F), CC 74 the filter
+// cutoff (00-FF) and CC 71 the resonance (0-F) of the tracker's instrument
+// (with the other oscillators of its patch), a filter part made for it if it
+// has none. A knob turned without a pause is one undo step. Returns 0 if cc
+// isn't one of them
+extern "C" int gui_trackermidicc(int cc, int value)
+{
+  switch (cc)
+  {
+    case 73: case 75: case 70: case 76: case 72: case 74: case 71: break;
+    default: return 0;
+  }
+  trackerknob = true;
+  snprintf(ccprefix, sizeof ccprefix, "INSTR %02X ", editorInfo.einum);
+  gui_designermidicc(cc, value);
+  ccprefix[0] = 0;
+  trackerknob = false;
+  return 1;
+}
+
+// Every frame: a knob's undo step ends after a pause, also while the SID
+// designer isn't shown (it ends it itself when it is)
+extern "C" void gui_designerccservice(void)
+{
+  if ((editopen) && (!gui_designeractive()) && (SDL_GetTicks() - cctime >= CCPAUSE)) closeedit();
 }
