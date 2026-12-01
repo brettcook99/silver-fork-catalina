@@ -34,7 +34,8 @@ terms cover the "VST" name; the plugin is free software and isn't sold.
   file dialogs, and each kind of file starts in the folder used last for it
   (remembered in goattrk2.cfg).
 - **DAW SYNC** (click `SYNC` in the title bar): while the DAW plays, the song
-  plays from the DAW's position at the DAW's tempo. One pattern row is one
+  plays from the DAW's position at the DAW's tempo (in BPM mode, see BPM
+  below, at its own tempo). One pattern row is one
   highlight step (1/4 beat by default), so beat 1 of bar 1 is row 0 (the
   dialog sets another start bar). The DAW's start, stop, loop and jumps
   control the playback; the tracker's own play keys work while the DAW is
@@ -45,14 +46,20 @@ terms cover the "VST" name; the plugin is free software and isn't sold.
   gives 2-16 times the rows per beat; new patterns get 128 rows. Going back
   to fewer rows joins the patterns again (the pieces of split ones too), so
   they don't get shorter than new ones: 64 rows at RESO OFF.
-- **BPM** under CHN3 shows the tempo and the speed multiplier (framespeed),
-  e.g. `150 X2`. While the plugin follows the DAW it shows the DAW's tempo.
-  The mouse wheel (or a click) over the X value changes the multiplier, also
-  while playing: following the DAW, the song then gets the tempo (frames per
-  row, `Fxx` on its first row) that plays the DAW's BPM at the new
-  multiplier, so the rows stay with the DAW and the tables, vibrato and
-  slides run that much faster along them. The wheel over the BPM value sets
-  the song's own tempo (`Fxx` on its first row). The earlier SPEED control
+- **BPM** under CHN3 shows **SYNC** at first (the default): the song plays
+  at the DAW's tempo, as described under DAW SYNC. A new speed multiplier
+  (title bar, SHIFT+F5/F6) then gives the song the tempo (frames per row,
+  `Fxx` on its first row) that plays the DAW's BPM at it, so the rows stay
+  with the DAW and the tables, vibrato and slides run that much faster along
+  them. A click on the title **BPM** (or on SYNC) switches to **BPM mode**:
+  it shows the song's own tempo and multiplier (framespeed), e.g. `150 X2`,
+  and works exactly as in the standalone program (wheel or click on the
+  value: the tempo; on the X value: the multiplier), independent of the
+  DAW's tempo. PLAY, STOP and the start position still follow the DAW's
+  timeline: the song starts and stops with the DAW, and the DAW's position
+  is the time from the song's start (beat 8 at 120 BPM = 4 seconds in), also
+  after jumps and loops. Another click on BPM goes back to SYNC. The mode is
+  saved with the project and is in the DAW Sync dialog too. The earlier SPEED control
   (RESO X2, speed table row 01 and `E01`) is gone; songs saved with it get
   that `E01` taken out when opened.
 - **MIDI**: with **MIDI INPUT 1, 2 or 3** (bottom of the screen, the default)

@@ -6,8 +6,10 @@
  * audio callback (snd_mixdata()) does in the standalone program: it calls
  * the player once per frame and renders the SID in between. The frames come
  * at 50 / 60 Hz (times the multiplier), or, while following the host
- * (DAW SYNC), at the rate that makes one pattern row last 1 / stepsize of
- * the host's beat: at the song's own tempo that is the same rate.
+ * (DAW SYNC) in SYNC (gtsync_bpmmode 0), at the rate that makes one pattern
+ * row last 1 / stepsize of the host's beat: at the song's own tempo that is
+ * the same rate. In BPM (gtsync_bpmmode 1) the frames keep the song's own
+ * rate while following the host's start, stop and position.
  *
  * Following the host's position: beat 0 (the song's start bar) is the first
  * row's tick 0. When the host starts, jumps or loops, the player is "chased"
@@ -25,6 +27,7 @@ extern int psnum;
 extern int followsuspended;
 
 int gtsync_enabled = 1;
+int gtsync_bpmmode = 0;
 int gtsync_startbar = 1;
 int gtsync_recordoff = 1;
 
@@ -239,11 +242,16 @@ static double ownframerate(void)
   return fps;
 }
 
-// The beats one player frame lasts while following the host
+// The beats one player frame lasts while following the host. SYNC: a row is
+// 1 / stepsize beat. BPM: the song's own frame (1/50 s at X1) at the host's
+// tempo, so the song keeps its own tempo and a host position is the time
+// from the song's start
 static double framebeats(void)
 {
   double fpr = playframesperrow();
   int rows = stepsize > 0 ? stepsize : 4;
+
+  if ((gtsync_bpmmode) && (hostbpm > 0.0)) return hostbpm / 60.0 / ownframerate();
 
   if (fpr < 1.0) fpr = 1.0;
   return 1.0 / (rows * fpr);
@@ -474,7 +482,11 @@ static int spreadfind(int ch, int note)
 // One pattern row in beats while following the host
 static double rowbeats(void)
 {
-  return 1.0 / (stepsize > 0 ? stepsize : 4);
+  double fpr = playframesperrow();
+
+  if (!gtsync_bpmmode) return 1.0 / (stepsize > 0 ? stepsize : 4);
+  if (fpr < 1.0) fpr = 1.0;
+  return fpr * framebeats();
 }
 
 // Whether voice c plays its rows yet (the song's first row has started)

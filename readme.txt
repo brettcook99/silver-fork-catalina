@@ -556,14 +556,21 @@ the song plays:
   that many times a frame, so the instruments' tables, vibrato and slides go
   faster too. The sound goes on, without a restart. The multiplier is saved
   with the song.
-In the plugin, while it follows the DAW (DAW SYNC), BPM shows the DAW's
-tempo and the rows stay with the DAW's beats. A new multiplier then also
-gives the song the tempo that plays the DAW's BPM at it (Fxx on the first
-row, at once): at 150 BPM X1 has 6 frames a row and X2 has 10, so the
-tables, vibrato and slides go twice as fast along the rows, as they would
-at 150 BPM X2 in the standalone program. The BPM wheel there sets the song's
-own tempo (without the DAW, in the standalone program, in an export): the
-rows still follow the DAW, with that many frames each.
+In the plugin BPM shows SYNC at first: the song plays at the DAW's tempo
+and the rows stay with the DAW's beats. A new multiplier (title bar,
+SHIFT+F5/F6) then also gives the song the tempo that plays the DAW's BPM at
+it (Fxx on the first row, at once): at 150 BPM X1 has 6 frames a row and X2
+has 10, so the tables, vibrato and slides go twice as fast along the rows,
+as they would at 150 BPM X2 in the standalone program. A click on the title
+BPM (or on SYNC) switches to BPM: it then shows the song's own tempo and
+multiplier ("125 X1") and works exactly as in the standalone program, also
+while the DAW plays: the song keeps its own tempo whatever the DAW's. The
+DAW's play, stop and position still lead: the song starts and stops with
+the DAW, and the DAW's position is the time from the song's start (at 120
+BPM in the DAW, beat 8 is 4 seconds into the song), also after a jump or a
+loop. Another click on BPM goes back to SYNC. The choice is saved with the
+DAW project (new plugins start in SYNC), and the DAW Sync dialog (SYNC in
+the title bar) has it too.
 
 The plugin had a SPEED control under CHN3 with RESO X2 (2026-11-24 to
 11-30): it is gone, and the plugin leaves the speed table and E01 alone

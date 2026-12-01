@@ -594,6 +594,7 @@ static int settingstext(char *out, int outsize)
   ADD("instrument=%d\n", editorInfo.einum);
   ADD("subtune=%d\n", editorInfo.esnum);
   ADD("sync=%d\n", gtsync_enabled);
+  ADD("bpmmode=%d\n", gtsync_bpmmode);
   ADD("startbar=%d\n", gtsync_startbar);
   ADD("recordoff=%d\n", gtsync_recordoff);
   // The instruments chosen by MIDI program changes, channels 1-16
@@ -882,6 +883,10 @@ static void applystate(const unsigned char *data, int size)
     SETINT("instrument", editorInfo.einum);
     SETINT("subtune", editorInfo.esnum);
     SETINT("sync", gtsync_enabled);
+    // SYNC (0) unless the project says BPM (1)
+    gtsync_bpmmode = 0;
+    SETINT("bpmmode", gtsync_bpmmode);
+    gtsync_bpmmode = gtsync_bpmmode ? 1 : 0;
     SETINT("startbar", gtsync_startbar);
     SETINT("recordoff", gtsync_recordoff);
     // (Projects saved with SPEED have "speed=" too: it is gone)

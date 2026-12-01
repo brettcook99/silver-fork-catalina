@@ -1657,15 +1657,22 @@ static void dawsyncdialog(void)
   {
     const char *labels[] = { "Close" };
     bool sync = gtsync_enabled != 0;
+    int bpmmode = gtsync_bpmmode ? 1 : 0;
     bool recordoff = gtsync_recordoff != 0;
     int startbar = gtsync_startbar;
     double hostbpm = gtsync_hostbpm();
-    char text[256];
+    char text[640];
 
     title("DAW Sync");
-    if (ImGui::Checkbox("Follow the DAW's tempo and position", &sync)) gtsync_enabled = sync ? 1 : 0;
-    snprintf(text, sizeof text, "While the DAW plays, the song plays from the DAW's position at its tempo: one pattern "
-      "row = 1/%d beat (the highlight step). The DAW's start, stop and loop control the playback.", stepsize > 0 ? stepsize : 4);
+    if (ImGui::Checkbox("Follow the DAW (start, stop, position)", &sync)) gtsync_enabled = sync ? 1 : 0;
+    if (ImGui::RadioButton("SYNC: the DAW's tempo", &bpmmode, 0)) { gtsync_bpmmode = 0; gtsync_requestresync(); }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("BPM: the song's own", &bpmmode, 1)) { gtsync_bpmmode = 1; gtsync_requestresync(); }
+    snprintf(text, sizeof text, "While the DAW plays, the song plays from the DAW's position; the DAW's start, stop "
+      "and loop control the playback. SYNC (the default; BPM under CHN3 shows SYNC): at the DAW's tempo, one pattern "
+      "row = 1/%d beat (the highlight step). BPM (a click on BPM under CHN3 switches): at the song's own tempo and "
+      "speed multiplier, as in the standalone program; the DAW's position is then the time from the song's start.",
+      stepsize > 0 ? stepsize : 4);
     body(text);
     ImGui::Spacing();
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);

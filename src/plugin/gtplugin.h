@@ -74,7 +74,12 @@ int gtplugin_soundinit(unsigned model, unsigned ntsc, unsigned multiplier, unsig
 void gtplugin_sounduninit(void);
 
 // DAW SYNC settings (saved with the project)
-extern int gtsync_enabled;        // follow the host's tempo & position
+extern int gtsync_enabled;        // follow the host's transport & position
+// The tempo while following the host: 0 = SYNC (the default), the host's:
+// a pattern row = 1 / stepsize beat; 1 = BPM, the song's own tempo and speed
+// multiplier as in the standalone program (the host's start, stop and
+// position still lead: its position is the time from the song's start)
+extern int gtsync_bpmmode;
 extern int gtsync_startbar;       // the song starts at this bar (1 = first)
 extern int gtsync_recordoff;      // record note-offs as KEYOFF
 // MIDI program changes: the instrument of each MIDI channel's notes (0 = the
