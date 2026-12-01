@@ -2166,6 +2166,404 @@ static void resosplit(int p, int from, int to, int pieces, const unsigned char *
 	}
 }
 
+// Going to fewer rows (from -> to) the patterns get shorter, and a full
+// pattern of RESO from (resopatternlength(from) rows: new patterns and the
+// pieces of a split one) would get fewer rows than a new pattern has with
+// RESO to: X4's 128 rows are 32 at OFF, where new patterns have 64. So the
+// patterns an orderlist plays one after the other are joined into one again,
+// in their order, until it has that many rows: the pieces of a split pattern
+// become the pattern again, two 128-row patterns of X4 one 64-row pattern at
+// OFF. A group starts with a full pattern and goes on while the pattern
+// before was full (the last may be shorter, as a split pattern's last piece
+// is), up to 128 rows; a command in the orderlist (transpose, repeat) and
+// the restart position end it, and a repeated pattern (REPEAT) stays alone.
+// A channel that only loops shorter patterns (all of it from the restart
+// position) gets them played that many times over in one pattern, so the
+// song sounds the same. Patterns no orderlist plays afterwards (their rows
+// are in the joined ones) are emptied. The same patterns joined in several
+// places (subtunes, channels) share one pattern
+#define RESOJOINKEYS MAX_PATT
+
+typedef struct
+{
+	int n;                              // the patterns joined, in order
+	int reps;                           // played that many times over
+	int dest;                           // the pattern they go into (-1: none free)
+	unsigned char patt[MAX_PATTROWS];
+} RESOJOIN;
+
+static RESOJOIN resojoins[RESOJOINKEYS];
+static int resojoincount = 0;
+// The group starting at each orderlist entry (-1: none), and whether an entry
+// is in the group of an entry before it
+static short resojoinat[MAX_SONGS][MAX_CHN][MAX_SONGLEN];
+static unsigned char resojoinedin[MAX_SONGS][MAX_CHN][MAX_SONGLEN];
+static unsigned char resojoinrows[RESOJOINKEYS][MAX_PATTROWS*4];
+
+// A pattern's rows with RESO to instead of from, as resopattern() makes it
+static int resonewlength(int p, int from, int to)
+{
+	int len = resolength(pattlen[p], from, to);
+
+	if (len > MAX_PATTROWS) len = MAX_PATTROWS;
+	if (len < 1) len = 1;
+	return len;
+}
+
+// The entries of subtune s, channel c's orderlist (before LOOPSONG)
+static int resoorderlen(int s, int c)
+{
+	int len = 0;
+
+	while ((len < MAX_SONGLEN) && (songorder[s][c][len] != LOOPSONG)) len++;
+	return len;
+}
+
+// The rows a pattern has with RESO to when it is new (64 at OFF, unless the
+// song had other new patterns before RESO)
+static int resojointarget(int to)
+{
+	int target = (to > 1) ? resopatternlength(to) : resooldlength;
+
+	if (target > MAX_PATTROWS) target = MAX_PATTROWS;
+	if (target < 1) target = 1;
+	return target;
+}
+
+// Whether every place pattern p is played starts group k
+static int resojoinonly(int p, int k)
+{
+	int s, c, e;
+
+	for (s = 0; s < MAX_SONGS; s++)
+	{
+		for (c = 0; c < MAX_CHN; c++)
+		{
+			int len = resoorderlen(s, c);
+
+			for (e = 0; e < len; e++)
+			{
+				if ((songorder[s][c][e] == p) && (resojoinat[s][c][e] != k)) return 0;
+			}
+		}
+	}
+	return 1;
+}
+
+// The groups going from RESO from to RESO to (before the patterns change).
+// Returns how many joined patterns there will be
+static int resojoinplan(int from, int to)
+{
+	unsigned char refd[MAX_PATT], taken[MAX_PATT];
+	int target = resojointarget(to);
+	int full = resopatternlength(from);
+	int s, c, e, k, p, joined = 0;
+
+	resojoincount = 0;
+	memset(resojoinat, 0xff, sizeof resojoinat);
+	memset(resojoinedin, 0, sizeof resojoinedin);
+	if ((to >= from) || (from < 2)) return 0;
+
+	for (s = 0; s < MAX_SONGS; s++)
+	{
+		for (c = 0; c < MAX_CHN; c++)
+		{
+			unsigned char *ol = songorder[s][c];
+			int len = resoorderlen(s, c);
+			int restart = (len < MAX_SONGLEN) ? ol[len + 1] : 0;
+
+			for (e = 0; e < len; )
+			{
+				RESOJOIN g;
+				int f = e + 1, total, lastfull = 1, allfull = 1, i;
+
+				// A group starts with a full pattern that isn't repeated
+				if ((ol[e] >= MAX_PATT) || (pattlen[ol[e]] < full) ||
+					((e > 0) && (ol[e - 1] >= REPEAT) && (ol[e - 1] < TRANSDOWN)))
+				{
+					e++;
+					continue;
+				}
+				memset(&g, 0, sizeof g);
+				g.patt[0] = ol[e];
+				g.n = 1;
+				g.reps = 1;
+				g.dest = -1;
+				total = resonewlength(ol[e], from, to);
+				while ((total < target) && (lastfull) && (f < len) && (f != restart) && (ol[f] < MAX_PATT) &&
+					(total + resonewlength(ol[f], from, to) <= MAX_PATTROWS) && (g.n < MAX_PATTROWS))
+				{
+					total += resonewlength(ol[f], from, to);
+					lastfull = (pattlen[ol[f]] >= full);
+					if (!lastfull) allfull = 0;
+					g.patt[g.n++] = ol[f];
+					f++;
+				}
+				// The full patterns left at the end of the run, if shorter
+				// together than a new pattern, go in too (up to 128 rows)
+				// instead of staying short
+				if ((total >= target) && (lastfull))
+				{
+					int t = f, rest = 0, ended;
+
+					while ((t < len) && (t != restart) && (ol[t] < MAX_PATT) && (pattlen[ol[t]] >= full) &&
+						(rest < target) && (g.n + (t - f) < MAX_PATTROWS))
+					{
+						rest += resonewlength(ol[t], from, to);
+						t++;
+					}
+					ended = (t >= len) || (t == restart) || (ol[t] >= MAX_PATT);
+					if ((ended) && (t > f) && (rest < target) && (total + rest <= MAX_PATTROWS))
+					{
+						for (i = f; i < t; i++) g.patt[g.n++] = ol[i];
+						total += rest;
+						f = t;
+						allfull = 0;
+					}
+				}
+				// The channel loops these only: played over in one pattern
+				if ((total < target) && (e == restart) && (f == len) && (allfull))
+				{
+					int reps = (target + total - 1) / total;
+					if (total * reps <= MAX_PATTROWS) g.reps = reps;
+				}
+				if ((g.n > 1) || (g.reps > 1))
+				{
+					for (k = 0; k < resojoincount; k++)
+					{
+						if ((resojoins[k].n == g.n) && (resojoins[k].reps == g.reps) &&
+							(!memcmp(resojoins[k].patt, g.patt, g.n))) break;
+					}
+					if ((k == resojoincount) && (resojoincount < RESOJOINKEYS)) resojoins[resojoincount++] = g;
+					if (k < resojoincount)
+					{
+						resojoinat[s][c][e] = (short)k;
+						for (i = e + 1; i < f; i++) resojoinedin[s][c][i] = 1;
+					}
+				}
+				e = f;
+			}
+		}
+	}
+
+	// Where each group goes: its first pattern when that is played nowhere
+	// else, otherwise a free one (neither played nor holding anything)
+	resoreferenced(refd);
+	memset(taken, 0, sizeof taken);
+	for (k = 0; k < resojoincount; k++)
+	{
+		p = resojoins[k].patt[0];
+		if ((!taken[p]) && (resojoinonly(p, k)))
+		{
+			resojoins[k].dest = p;
+			taken[p] = 1;
+		}
+	}
+	for (k = 0; k < resojoincount; k++)
+	{
+		if (resojoins[k].dest >= 0) continue;
+		for (p = 0; p < MAX_PATT; p++)
+		{
+			if ((!refd[p]) && (!taken[p]) && (patternempty(p))) break;
+		}
+		if (p < MAX_PATT)
+		{
+			resojoins[k].dest = p;
+			taken[p] = 1;
+		}
+	}
+	// A group without a pattern stays as it is
+	for (s = 0; s < MAX_SONGS; s++)
+	{
+		for (c = 0; c < MAX_CHN; c++)
+		{
+			for (e = 0; e < MAX_SONGLEN; e++)
+			{
+				int i;
+				k = resojoinat[s][c][e];
+				if ((k < 0) || (resojoins[k].dest >= 0)) continue;
+				resojoinat[s][c][e] = -1;
+				for (i = e + 1; (i < MAX_SONGLEN) && (resojoinedin[s][c][i]); i++) resojoinedin[s][c][i] = 0;
+			}
+		}
+	}
+	for (k = 0; k < resojoincount; k++)
+	{
+		if (resojoins[k].dest >= 0) joined++;
+	}
+	return joined;
+}
+
+// Where pattern p of channel c (the editor's) goes when joined: its group's
+// pattern (*dest) and its first row there (*offset); 0 if it isn't joined.
+// The patterns have RESO to already, not yet joined
+static int resojoinfind(int p, int c, int *dest, int *offset)
+{
+	int s = editorInfo.esnum;
+	int pass;
+
+	for (pass = 0; pass < 3; pass++)
+	{
+		int ss, cc;
+		for (ss = 0; ss < MAX_SONGS; ss++)
+		{
+			for (cc = 0; cc < MAX_CHN; cc++)
+			{
+				int len, e;
+				// Its own orderlist first, then the subtune's, then any
+				if ((pass == 0) && ((ss != s) || (cc != c))) continue;
+				if ((pass == 1) && (ss != s)) continue;
+				len = resoorderlen(ss, cc);
+				for (e = 0; e < len; e++)
+				{
+					int g = e, rows = 0, k, i;
+
+					if ((songorder[ss][cc][e] != p) || ((resojoinat[ss][cc][e] < 0) && (!resojoinedin[ss][cc][e]))) continue;
+					while ((g > 0) && (resojoinedin[ss][cc][g])) g--;
+					k = resojoinat[ss][cc][g];
+					if (k < 0) continue;
+					for (i = g; i < e; i++) rows += pattlen[songorder[ss][cc][i]];
+					*dest = resojoins[k].dest;
+					*offset = rows;
+					return 1;
+				}
+			}
+		}
+	}
+	return 0;
+}
+
+// Joins the groups resojoinplan() found (the patterns have RESO to now): the
+// patterns, the orderlists and the editor's positions in them. The edit
+// cursor's row in its pattern goes to *cursorrow
+static void resojoinapply(int to, int *cursorrow)
+{
+	unsigned char before[MAX_PATT], after[MAX_PATT];
+	int lens[RESOJOINKEYS];
+	int newepnum[MAX_CHN], offsets[MAX_CHN];
+	int target = resojointarget(to);
+	int s, c, e, k, r, i, p;
+
+	if (!resojoincount) return;
+	resoreferenced(before);
+
+	// The editor's patterns: where they go
+	for (c = 0; c < MAX_CHN; c++)
+	{
+		int e2 = editorUndoInfo.editorInfo[c].epnum;
+		newepnum[c] = e2;
+		offsets[c] = 0;
+		if (e2 < MAX_PATT) resojoinfind(e2, c, &newepnum[c], &offsets[c]);
+	}
+
+	// The rows of each joined pattern, from the patterns as they are
+	for (k = 0; k < resojoincount; k++)
+	{
+		RESOJOIN *g = &resojoins[k];
+		int n = 0;
+
+		lens[k] = 0;
+		if (g->dest < 0) continue;
+		for (r = 0; r < g->reps; r++)
+		{
+			for (i = 0; i < g->n; i++)
+			{
+				int q = g->patt[i];
+				int len = pattlen[q];
+				if (n + len > MAX_PATTROWS) len = MAX_PATTROWS - n;
+				if (len <= 0) break;
+				memcpy(&resojoinrows[k][n*4], pattern[q], len * 4);
+				n += len;
+			}
+		}
+		lens[k] = n;
+	}
+	for (k = 0; k < resojoincount; k++)
+	{
+		int dest = resojoins[k].dest;
+		int d;
+
+		if ((dest < 0) || (!lens[k])) continue;
+		memset(pattern[dest], 0, (MAX_PATTROWS + 1) * 4);
+		memcpy(pattern[dest], resojoinrows[k], lens[k] * 4);
+		for (d = lens[k]; d <= MAX_PATTROWS; d++) pattern[dest][d*4] = ENDPATT;
+		pattlen[dest] = lens[k];
+	}
+
+	// The orderlists play them
+	updateUndoBuffer(UNDO_AREA_CHANNEL_EDITOR_INFO);
+	undoAreaSetCheckForChange(UNDO_AREA_CHANNEL_EDITOR_INFO, 0, UNDO_AREA_DIRTY_CHECK);
+	undoAreaSetCheckForChange(UNDO_AREA_ORDERLIST_LEN, 0, UNDO_AREA_DIRTY_CHECK);
+	for (s = 0; s < MAX_SONGS; s++)
+	{
+		for (c = 0; c < MAX_CHN; c++)
+		{
+			unsigned char *ol = songorder[s][c];
+			unsigned char out[MAX_SONGLEN + 2];
+			int newpos[MAX_SONGLEN + 1];
+			int len = resoorderlen(s, c);
+			int restart = (len < MAX_SONGLEN) ? ol[len + 1] : 0;
+			int n = 0, changed = 0;
+
+			for (e = 0; e < len; e++)
+			{
+				if (resojoinedin[s][c][e])
+				{
+					newpos[e] = n - 1;
+					changed = 1;
+					continue;
+				}
+				newpos[e] = n;
+				k = resojoinat[s][c][e];
+				if (k >= 0)
+				{
+					out[n++] = (unsigned char)resojoins[k].dest;
+					changed = 1;
+				}
+				else out[n++] = ol[e];
+			}
+			if (!changed) continue;
+			newpos[len] = n;
+			out[n] = LOOPSONG;
+			out[n + 1] = (unsigned char)((restart <= len) ? newpos[restart] : 0);
+			undoAreaSetCheckForChange(UNDO_AREA_ORDERLIST, c + s * MAX_CHN, UNDO_AREA_DIRTY_CHECK);
+			memset(ol, 0, MAX_SONGLEN + 2);
+			memcpy(ol, out, n + 2);
+			// The editor's positions in the subtune shown
+			if (s == editorInfo.esnum)
+			{
+				CHN_EDITOR_INFO *ei = &editorUndoInfo.editorInfo[c];
+				if ((ei->espos >= 0) && (ei->espos <= len)) ei->espos = newpos[ei->espos];
+				if ((ei->esend >= 0) && (ei->esend <= len)) ei->esend = newpos[ei->esend];
+				if ((c == editorInfo.eschn) && (editorInfo.eseditpos >= 0))
+				{
+					if (editorInfo.eseditpos <= len) editorInfo.eseditpos = newpos[editorInfo.eseditpos];
+					else editorInfo.eseditpos = n + 1;
+				}
+			}
+		}
+	}
+	editorInfo.esmarkchn = -1;
+
+	// The patterns no longer played are emptied (their rows are in the
+	// joined ones)
+	resoreferenced(after);
+	for (p = 0; p < MAX_PATT; p++)
+	{
+		int d;
+		if ((!before[p]) || (after[p])) continue;
+		memset(pattern[p], 0, (MAX_PATTROWS + 1) * 4);
+		for (d = 0; d < target; d++) pattern[p][d*4] = REST;
+		for (d = target; d <= MAX_PATTROWS; d++) pattern[p][d*4] = ENDPATT;
+		pattlen[p] = target;
+	}
+
+	// The editor shows the same music
+	for (c = 0; c < MAX_CHN; c++) editorUndoInfo.editorInfo[c].epnum = newepnum[c];
+	*cursorrow += offsets[editorInfo.epchn];
+	countpatternlengths();
+}
+
 // What goes with the song's RESO: a beat's rows and new patterns' rows
 static void resoapply(int k)
 {
@@ -2209,7 +2607,7 @@ void setresomode(int k)
 	GTUNDO_OBJECT *undo;
 	int from = resomode;
 	int m = editorInfo.multiplier;
-	int moved = 0, lost = 0, needed = 0, m2, split = 0;
+	int moved = 0, lost = 0, needed = 0, m2, split = 0, joined = 0, joinrow = 0;
 	int empty, start, c, s, n, p;
 	int cursorpiece = 0, cursorrow = editorInfo.eppos;
 	int cursorpatt = editorUndoInfo.editorInfo[editorInfo.epchn].epnum;
@@ -2287,7 +2685,11 @@ void setresomode(int k)
 		countpatternlengths();
 	}
 
+	// Going to fewer rows: the patterns played one after the other that get
+	// shorter than new ones are joined again (the pieces of a split one too)
+	if ((!empty) && (k < from)) joined = resojoinplan(from, k);
 	for (c = 0; c < MAX_PATT; c++) resopattern(c, from, k, m, m2, empty, &moved, &lost);
+	if (joined) resojoinapply(k, &joinrow);
 	start = start * from * resospeed(m2) / (k * resospeed(m));
 	if (start > 0xff) start = 0xff;
 	if (start < RESOLOWEST) start = RESOLOWEST;
@@ -2310,7 +2712,7 @@ void setresomode(int k)
 	resoapply(k);
 
 	// The cursor stays on the same music
-	editorInfo.eppos = (2 * cursorrow * k + from - 1) / (2 * from);
+	editorInfo.eppos = (2 * cursorrow * k + from - 1) / (2 * from) + joinrow;
 	if (editorInfo.eppos > pattlen[editorUndoInfo.editorInfo[editorInfo.epchn].epnum])
 		editorInfo.eppos = pattlen[editorUndoInfo.editorInfo[editorInfo.epchn].epnum];
 	editorInfo.epview = editorInfo.eppos - VISIBLEPATTROWS / 2;
@@ -2331,6 +2733,12 @@ void setresomode(int k)
 	{
 		char t[48];
 		sprintf(t, ", %d pattern%s split", split, (split == 1) ? "" : "s");
+		strcat(extra, t);
+	}
+	if (joined)
+	{
+		char t[48];
+		sprintf(t, ", %d joined pattern%s", joined, (joined == 1) ? "" : "s");
 		strcat(extra, t);
 	}
 	if ((lost) && (moved))

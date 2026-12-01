@@ -588,9 +588,21 @@ gate timer is too long for rows that short even at X16. A message tells
 which pattern, tempo or instrument is the reason, and what was split or
 changed. With an empty song the patterns just get the new length, and a new
 song with X4 or more gets the speed multiplier that gives 125 BPM. Going to
-fewer rows always works (the speed multiplier stays, split patterns stay
-split): notes in between move to the nearest row, and if one meets another
-note there it is lost; the message counts both, and CTRL+Z brings them back.
+fewer rows always works (the speed multiplier stays): notes in between move
+to the nearest row, and if one meets another note there it is lost; the
+message counts both, and CTRL+Z brings them back (one step for everything).
+The patterns don't get shorter than new ones (64 rows at RESO OFF, 128 at
+X2-X16): full patterns an orderlist plays one after the other (128 rows,
+such as the pieces of a split pattern, which are 32 rows at OFF after X4)
+are joined into one again, in their order, up to that length, so a split
+pattern comes back whole with its own number. A short rest at the end of
+such a run joins the last one (up to 128 rows). A channel that only loops
+such patterns, shorter together than a new one (all of it from its restart
+position), gets them played over in one pattern (one X4 pattern of 128 rows
+twice at OFF), so the song sounds the same. A transpose or repeat in the orderlist between two patterns, and the
+restart position, keep them apart, and patterns that were shorter (made
+that way) stay as they are. Patterns no longer played afterwards are
+emptied.
 
 MIDI controllers: in the SID Designer knobs sending CC73, CC75, CC70 (or
 CC76 or CC20) and CC72 set attack, decay, sustain and release of the
