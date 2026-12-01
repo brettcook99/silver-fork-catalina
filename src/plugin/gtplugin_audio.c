@@ -254,77 +254,6 @@ static double framerate(int sync)
   return ownframerate();
 }
 
-// SPEED (RESO X2): the rows come in pairs, a beat's row from before X2 and
-// the row X2 put in between. The speed table's row 01 makes them as the
-// funktempo command E01 would, without E01 in a pattern: the left value is
-// the first row's frames and the right one (SPEED) the second's (00 = 256),
-// so the in-between row starts at left / (left + right) of the pair (00 32:
-// 84%). While following the host the song runs at its own frames per row,
-// so its instruments' tables keep their speed: the host's beats are mapped
-// to the song's instead, warp() from the host's to the song's, unwarp()
-// back. They are the same at each pair's start, before the song's start and
-// with an even pair (0.5). Without the host the frames come at a different
-// rate on the pair's two rows (ownswing()). The swing plays while E01 is on
-// the song's first row (SPEED puts it there, the player doesn't take it for
-// a funktempo with X2: speedmarker()); without it, or while the song uses
-// row 01 itself (gtsync_speedrowused), the rows are even
-static double swingpoint(void)
-{
-  int l = ltable[STBL][0];
-  int r = rtable[STBL][0];
-
-  if ((resomode != 2) || (gtsync_speedrowused) || (!gtsync_speedmarked)) return 0.5;
-  if (!l) l = 256;
-  if (!r) r = 256;
-  return (double)l / (double)(l + r);
-}
-
-static int evenpair(double a)
-{
-  return fabs(a - 0.5) < 1e-9;
-}
-
-// Without the host: how much longer than usual the frames of the row playing
-// last (the first row of a pair 2a, the second 2(1 - a); 1 when the song
-// isn't playing)
-static double ownswing(void)
-{
-  double a = swingpoint();
-
-  if ((evenpair(a)) || (songinit == PLAY_STOPPED) || (!chn[0].playvalid)) return 1.0;
-  return (chn[0].playrow & 1) ? 2.0 * (1.0 - a) : 2.0 * a;
-}
-
-static double rowbeats(void);
-
-static double warp(double b)
-{
-  double a = swingpoint();
-  double p, k, x;
-
-  if ((evenpair(a)) || (b <= 0.0)) return b;
-  p = 2.0 * rowbeats();
-  k = floor(b / p);
-  x = b - k * p;
-  if (x < a * p) x = x * 0.5 / a;
-  else x = 0.5 * p + (x - a * p) * 0.5 / (1.0 - a);
-  return k * p + x;
-}
-
-static double unwarp(double y)
-{
-  double a = swingpoint();
-  double p, k, r;
-
-  if ((evenpair(a)) || (y <= 0.0)) return y;
-  p = 2.0 * rowbeats();
-  k = floor(y / p);
-  r = y - k * p;
-  if (r < 0.5 * p) r = r * 2.0 * a;
-  else r = a * p + (r - 0.5 * p) * 2.0 * (1.0 - a);
-  return k * p + r;
-}
-
 // The beat (quarter notes from the host's start) where the song starts
 static double startoffset(const gtcore_transport *tp)
 {
@@ -350,7 +279,7 @@ static void logframe(void)
     if ((path) && (path[0])) reglog = fopen(path, "wt");
   }
   if (!reglog) return;
-  fprintf(reglog, "%s%.6f", following ? "F " : "  ", following ? unwarp(songbeat) : songbeat);
+  fprintf(reglog, "%s%.6f", following ? "F " : "  ", songbeat);
   for (c = 0; c < NUMSIDREGS; c++) fprintf(reglog, " %02x", sidreg[c]);
   fprintf(reglog, " | t%d s%d r%d", chn[0].tempo, stepsize, chn[0].playrow);
   fputc(10, reglog);
@@ -894,14 +823,14 @@ GTCORE_EXPORT void gtcore_process(float *left, float *right, int samples, const 
 
       following = 1;
       resync = 0;
-      chase(warp(tp->ppq - offset));
+      chase(tp->ppq - offset);
       // A recording pass lasts while the host plays: its loops and jumps
       // (a chase too) don't start another
       if (started) recordpass = 1;
       // Notes held while it was stopped are its first ones
       if ((started) && (heldcount))
       {
-        eventbeat = warp(tp->ppq - offset);
+        eventbeat = tp->ppq - offset;
         startheld();
       }
     }
@@ -929,13 +858,13 @@ GTCORE_EXPORT void gtcore_process(float *left, float *right, int samples, const 
       eventclock = sampleclock + pos;
       if (following)
       {
-        double ppq = warp(ppqbase + pos / samplesperbeat - offset);
+        double ppq = ppqbase + pos / samplesperbeat - offset;
         eventbeat = ppq;
         fraction = (ppq - songbeat) / (nextbeat - songbeat);
       }
       else
       {
-        double spf = samplerate / framerate(sync) * ownswing();
+        double spf = samplerate / framerate(sync);
         fraction = 1.0 - framecount / spf;
       }
       if (fraction < 0.0) fraction = 0.0;
@@ -959,9 +888,9 @@ GTCORE_EXPORT void gtcore_process(float *left, float *right, int samples, const 
       {
         ppq = tp->loopstart + (ppq - tp->loopend);
         ppqbase = ppq - pos / samplesperbeat;
-        chase(warp(ppq - offset));
+        chase(ppq - offset);
       }
-      tosamples = (unwarp(nextbeat) - (ppq - offset)) * samplesperbeat;
+      tosamples = (nextbeat - (ppq - offset)) * samplesperbeat;
       if (tosamples < 0.5)
       {
         // The next frame is due
@@ -995,7 +924,7 @@ GTCORE_EXPORT void gtcore_process(float *left, float *right, int samples, const 
       if (framecount < 0.5)
       {
         playframe();
-        framecount += samplerate / framerate(sync) * ownswing();
+        framecount += samplerate / framerate(sync);
         continue;
       }
       if (framecount < n) n = (int)ceil(framecount - 0.5);
@@ -1012,7 +941,7 @@ GTCORE_EXPORT void gtcore_process(float *left, float *right, int samples, const 
 
   // The rest of the MIDI events (offsets past the block)
   eventclock = sampleclock + samples;
-  if (following) eventbeat = warp(ppqbase + samples / samplesperbeat - offset);
+  if (following) eventbeat = ppqbase + samples / samplesperbeat - offset;
   while (m < nmidi)
   {
     handlemidi(&midi[m], 1.0);

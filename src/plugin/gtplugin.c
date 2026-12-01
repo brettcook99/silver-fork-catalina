@@ -516,91 +516,6 @@ const char *gtplugin_getclipboard(void)
 
 SDL_mutex *gtplugin_enginemutex = NULL;
 
-/*
- * SPEED's row (the speed table's row 01, see gtplugin_audio.c)
- */
-
-volatile int gtsync_speedrowused = 0;
-volatile int gtsync_speedmarked = 0;
-
-// Does the song use the speed table's row 01 itself: an instrument's
-// vibrato, or a portamento / vibrato command (1-4) in a pattern or the wave
-// table? (Funktempo E01 is what SPEED stands for, so it doesn't count)
-int gtsync_speedrowreferenced(void)
-{
-  int c, d;
-
-  for (c = 1; c < MAX_INSTR; c++)
-  {
-    if (instr[c].ptr[STBL] == 1) return 1;
-  }
-  for (c = 0; c < MAX_TABLELEN; c++)
-  {
-    if ((ltable[WTBL][c] >= WAVECMD) && (ltable[WTBL][c] <= WAVELASTCMD))
-    {
-      int cmd = ltable[WTBL][c] & 0xf;
-      if ((cmd >= CMD_PORTAUP) && (cmd <= CMD_VIBRATO) && (rtable[WTBL][c] == 1)) return 1;
-    }
-  }
-  for (c = 0; c < MAX_PATT; c++)
-  {
-    for (d = 0; d < MAX_PATTROWS; d++)
-    {
-      const unsigned char *p = &pattern[c][d * 4];
-      if (p[0] == ENDPATT) break;
-      if ((p[3] == 1) && (p[2] >= CMD_PORTAUP) && (p[2] <= CMD_VIBRATO)) return 1;
-    }
-  }
-  return 0;
-}
-
-void gtsync_updatespeedrow(void)
-{
-  gtsync_speedrowused = (resomode == 2) && (gtsync_speedrowreferenced());
-  gtsync_speedmarked = (resomode == 2) && (speedmarked());
-}
-
-int gtsync_claimspeedrow(void)
-{
-  int c;
-
-  if (!gtsync_speedrowreferenced())
-  {
-    if ((!ltable[STBL][0]) && (!rtable[STBL][0]))
-    {
-      undoAreaSetCheckForChange(UNDO_AREA_TABLES + STBL, 1, UNDO_AREA_DIRTY_CHECK);
-      rtable[STBL][0] = 0x32;
-    }
-    gtsync_speedrowused = 0;
-    return 1;
-  }
-  if (gettablelen(STBL) >= MAX_TABLELEN) return 0;
-  undoAreaSetCheckForChange(UNDO_AREA_INSTRUMENTS, UNDO_ALL_SUBINDEXES, UNDO_AREA_DIRTY_CHECK);
-  for (c = 0; c < MAX_PATT; c++)
-    undoAreaSetCheckForChange(UNDO_AREA_PATTERN, c, UNDO_AREA_DIRTY_CHECK);
-  undoAreaSetCheckForChange(UNDO_AREA_TABLES + WTBL, 1, UNDO_AREA_DIRTY_CHECK);
-  undoAreaSetCheckForChange(UNDO_AREA_TABLES + STBL, 0, UNDO_AREA_DIRTY_CHECK);
-  undoAreaSetCheckForChange(UNDO_AREA_TABLES + STBL, 1, UNDO_AREA_DIRTY_CHECK);
-  inserttable(STBL, 0, 0);
-  ltable[STBL][0] = 0;
-  rtable[STBL][0] = 0x32;
-  // With X2 every E01 was SPEED's, and the move made them E02: back
-  if (resomode == 2)
-  {
-    for (c = 0; c < MAX_PATT; c++)
-    {
-      int d;
-      for (d = 0; d < pattlen[c]; d++)
-      {
-        unsigned char *row = &pattern[c][d*4];
-        if ((row[2] == CMD_FUNKTEMPO) && (row[3] == 2)) row[3] = 1;
-      }
-    }
-  }
-  gtsync_speedrowused = 0;
-  return 2;
-}
-
 void gtplugin_lockengine(void)
 {
   SDL_LockMutex(gtplugin_enginemutex);
@@ -969,17 +884,7 @@ static void applystate(const unsigned char *data, int size)
     SETINT("sync", gtsync_enabled);
     SETINT("startbar", gtsync_startbar);
     SETINT("recordoff", gtsync_recordoff);
-    // SPEED was kept here before it became the speed table's row 01: an
-    // X2 song without one gets it
-    {
-      int speed = -1;
-      SETINT("speed", speed);
-      if ((speed >= 0) && (songreso() == 2) && (!ltable[STBL][0]) && (!rtable[STBL][0]))
-        rtable[STBL][0] = speed & 0xff;
-      // SPEED's E01 on the song's first row (projects from before it had
-      // the swing without it)
-      if ((songreso() == 2) && (!gtsync_speedrowreferenced())) speedmark(0);
-    }
+    // (Projects saved with SPEED have "speed=" too: it is gone)
     {
       char programs[128];
       if (settingstring(text, "programs", programs, sizeof programs))

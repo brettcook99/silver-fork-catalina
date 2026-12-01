@@ -77,19 +77,6 @@ void gtplugin_sounduninit(void);
 extern int gtsync_enabled;        // follow the host's tempo & position
 extern int gtsync_startbar;       // the song starts at this bar (1 = first)
 extern int gtsync_recordoff;      // record note-offs as KEYOFF
-// SPEED (RESO X2) is the speed table's row 01, see gtplugin_audio.c. While
-// the song uses that row itself (vibrato, portamento) SPEED is off: set
-// every frame on the GoatTracker thread (gtsync_updatespeedrow())
-extern volatile int gtsync_speedrowused;
-// SPEED's E01 is on the song's first row (RESO X2): the swing plays only
-// then (set with gtsync_speedrowused)
-extern volatile int gtsync_speedmarked;
-int gtsync_speedrowreferenced(void);
-void gtsync_updatespeedrow(void);
-// Makes row 01 SPEED's: 00 00 becomes 00 32; if the song uses the row, its
-// speed table moves down a row first (the references with it). Returns 0
-// if the table is full, 1 if the row was free, 2 if the song's rows moved
-int gtsync_claimspeedrow(void);
 // MIDI program changes: the instrument of each MIDI channel's notes (0 = the
 // editor's instrument; saved with the project), the channels that got one
 // since the GoatTracker thread looked (bits 0-15, for its message; bit

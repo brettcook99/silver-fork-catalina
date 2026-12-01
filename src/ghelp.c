@@ -126,15 +126,11 @@ void onlinehelp(int standalone,int context)
     "  after each note entered (0-16)",
     "RESO (bottom): X2 = twice the rows",
     "  per beat (click: OFF / X2)",
-#ifdef GT_PLUGIN
-    "SPEED (X2, under CHN3): SPEEDTBL 01",
-    "  right value, where the in-between",
-    "  rows fall, as E01 would place them",
-    "  (wheel or MIDI CC 90 over it)",
-#else
-    "BPM (under CHN3): the wheel sets",
-    "  the tempo (CTRL: 2 steps)",
-#endif
+    "BPM (under CHN3): tempo and speed",
+    "  multiplier (150 X2). The wheel or",
+    "  a click on the BPM sets the tempo",
+    "  (F on row 00; CTRL: 2 steps), on",
+    "  the X value the multiplier",
     "0-9 & A-F to enter commands",
     "SPC Play from cursor pos / stop",
     "  (in all editors but song info);",

@@ -189,6 +189,64 @@ int saveinstrument(void)
 
 static void loadsongfile(void);
 
+// Songs the plugin saved with SPEED (RESO X2, versions of 2026-11-25 to
+// 11-30) have the funktempo command E01 on their first row: it only marked
+// SPEED's swing, and those versions' player didn't take it for a funktempo
+// with X2. Their speed table's row 01 was SPEED's, 00 xx (00 = 256 frames a
+// row, which no real funktempo uses). Those E01s come out, so that the song
+// plays as it did, and the row too if it is the table's only one and nothing
+// else uses it
+static void speedunmark(void)
+{
+  INSTR *in = &instr[MAX_INSTR-1];
+  int marked = 0;
+  int s, c, d;
+
+  if ((in->ad < 2) || (in->ptr[WTBL])) return;
+  if ((strncmp(in->name, "RESO X2", MAX_INSTRNAMELEN)) && (strncmp(in->name, "DOUBLE", MAX_INSTRNAMELEN))) return;
+  if (ltable[STBL][0]) return;
+  for (s = 0; (s < MAX_SONGS) && (!marked); s++)
+  {
+    for (c = 0; (c < MAX_CHN) && (!marked); c++)
+    {
+      // (Transposes and repeats before the first pattern)
+      int e = 0, p;
+      while ((e < MAX_SONGLEN) && (songorder[s][c][e] >= MAX_PATT) && (songorder[s][c][e] < LOOPSONG)) e++;
+      p = (e < MAX_SONGLEN) ? songorder[s][c][e] : LOOPSONG;
+      if ((p < MAX_PATT) && (pattlen[p]) && (pattern[p][2] == CMD_FUNKTEMPO) && (pattern[p][3] == 1)) marked = 1;
+    }
+  }
+  if (!marked) return;
+
+  for (c = 0; c < MAX_PATT; c++)
+  {
+    for (d = 0; d < pattlen[c]; d++)
+    {
+      unsigned char *row = &pattern[c][d*4];
+      if ((row[2] == CMD_FUNKTEMPO) && (row[3] == 1)) row[2] = row[3] = 0;
+    }
+  }
+
+  if (gettablelen(STBL) != 1) return;
+  for (c = 1; c < MAX_INSTR; c++)
+  {
+    if (instr[c].ptr[STBL] == 1) return;
+  }
+  for (c = 0; c < MAX_TABLELEN; c++)
+  {
+    if ((ltable[WTBL][c] >= WAVECMD) && (ltable[WTBL][c] <= WAVELASTCMD) && (rtable[WTBL][c] == 1)) return;
+  }
+  for (c = 0; c < MAX_PATT; c++)
+  {
+    for (d = 0; d < pattlen[c]; d++)
+    {
+      unsigned char *row = &pattern[c][d*4];
+      if ((row[3] == 1) && (((row[2] >= CMD_PORTAUP) && (row[2] <= CMD_VIBRATO)) || (row[2] == CMD_FUNKTEMPO))) return;
+    }
+  }
+  ltable[STBL][0] = rtable[STBL][0] = 0;
+}
+
 void loadsong(void)
 {
 #ifdef GT_PLUGIN
@@ -286,6 +344,7 @@ static void loadsongfile(void)
         }
       }
       countpatternlengths();
+      speedunmark();
       songchange();
     }
 
