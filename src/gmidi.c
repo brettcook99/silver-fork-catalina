@@ -106,47 +106,28 @@ int midi_eventassign(void)
 #define MIDIROLE_INPUT 1
 #define MIDIROLE_CONTROLLER 2
 
-// The pedal let go of notes: their note offs now
-static void midi_sustainrelease(int channel, int value)
-{
-  unsigned char notes[128];
-  int n, k;
-
-  midi_lock();
-  n = midi_sustainpedal(channel, value, notes);
-  midi_unlock();
-  for (k = 0; k < n; k++) midi_pushevent_ch(MIDI_NOTEOFF, channel, notes[k], 0);
-}
-
-// A message of the input device (or the test hooks): notes, with the
-// sustain pedal (CC 64) holding note offs, and knobs
+// A message of the input device (or the test hooks): notes and knobs (the
+// sustain pedal, CC 64, is a knob here: the editor enters a note off when it
+// is pressed, see input_nextmidi())
 void midi_inputmessage(int status, int data1, int data2)
 {
   int channel = status & 0x0f;
-  int held;
 
   switch (status & 0xf0)
   {
     case 0x90:
     if (data2)
     {
-      midi_lock();
-      midi_sustainnoteon(channel, data1);
-      midi_unlock();
       midi_pushevent_ch(MIDI_NOTEON, channel, data1, data2);
       break;
     }
     // Note on with velocity 0 is a note off
     case 0x80:
-    midi_lock();
-    held = midi_sustainnoteoff(channel, data1);
-    midi_unlock();
-    if (!held) midi_pushevent_ch(MIDI_NOTEOFF, channel, data1, 0);
+    midi_pushevent_ch(MIDI_NOTEOFF, channel, data1, 0);
     break;
 
     case 0xb0:
-    if (data1 == 64) midi_sustainrelease(channel, data2);
-    else midi_pushevent_ch(MIDI_CONTROL, channel, data1, data2);
+    midi_pushevent_ch(MIDI_CONTROL, channel, data1, data2);
     break;
   }
 }
@@ -161,11 +142,7 @@ static void midi_handlemessage(int role, int status, int data1, int data2)
   {
     if ((status & 0xf0) == 0x90) midi_pushevent_ch(MIDI_TRANSPORT, channel, data1, data2);
     else if ((status & 0xf0) == 0x80) midi_pushevent_ch(MIDI_TRANSPORT, channel, data1, 0);
-    else if ((status & 0xf0) == 0xb0)
-    {
-      if (data1 == 64) midi_sustainrelease(channel, data2);
-      else midi_pushevent_ch(MIDI_CONTROL, channel, data1, data2);
-    }
+    else if ((status & 0xf0) == 0xb0) midi_pushevent_ch(MIDI_CONTROL, channel, data1, data2);
     return;
   }
   midi_inputmessage(status, data1, data2);
@@ -585,47 +562,6 @@ void midi_unlock(void)
 }
 
 #endif
-
-// The sustain pedal (MIDI CC 64), each MIDI channel's own, as on a synth:
-// while it is down a key let go keeps its note sounding, and the notes go
-// off when it comes up (a key struck again meanwhile gets its own note off).
-// A pedal may send many values while it is down: only crossing 64 counts.
-// A DAW that stops sends 0, which lets go of what the pedal still held
-static unsigned char sustaindown[16];
-static unsigned char sustainheld[16][128];
-
-int midi_sustainnoteoff(int channel, int note)
-{
-  channel &= 0xf;
-  if (!sustaindown[channel]) return 0;
-  sustainheld[channel][note & 0x7f] = 1;
-  return 1;
-}
-
-void midi_sustainnoteon(int channel, int note)
-{
-  sustainheld[channel & 0xf][note & 0x7f] = 0;
-}
-
-int midi_sustainpedal(int channel, int value, unsigned char *notes)
-{
-  int down = value >= 64;
-  int n = 0, k;
-
-  channel &= 0xf;
-  if (down == sustaindown[channel]) return 0;
-  sustaindown[channel] = down;
-  if (down) return 0;
-  for (k = 0; k < 128; k++)
-  {
-    if (sustainheld[channel][k])
-    {
-      sustainheld[channel][k] = 0;
-      notes[n++] = k;
-    }
-  }
-  return n;
-}
 
 int midi_relativesteps(int value)
 {

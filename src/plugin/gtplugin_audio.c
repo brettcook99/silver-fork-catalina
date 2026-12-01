@@ -94,6 +94,8 @@ static double eventbeat = 0.0;
 static int spreadturn[MAX_CHN + 1];
 static unsigned spreadage[MAX_CHN];
 static unsigned spreadclock = 0;
+// Whether each MIDI channel's sustain pedal (CC 64) is down
+static unsigned char pedaldown[16];
 
 // Program changes: the instrument each MIDI channel's notes play and are
 // recorded with (0 = the instrument chosen in the editor). Saved with the
@@ -650,31 +652,43 @@ static void handlemidi(const gtcore_midi *m, double framefraction)
   int ev;
   int spread;
 
-  // The sustain pedal (CC 64, each MIDI channel's own), as on a synth:
-  // while it is down the note offs of keys let go are kept back, and when it
-  // comes up they go through here, at its time (recorded there as --- with
-  // "Record note-offs"). It no longer switches edit / jam mode
+  // The sustain pedal (CC 64, each MIDI channel's own): pressing it (127)
+  // puts a note off (---) in, as CTRL+SHIFT+RETURN does; letting it go (0)
+  // does nothing (a DAW sends 0 when it stops). On a channel played here
+  // (MIDI INPUT 1-3, 2-3 PATTERNS) while playing, following the DAW or in
+  // jam mode, its voices' notes are let go and, recording, the --- goes on
+  // the row playing, at the pedal's time. Otherwise the editor enters it as
+  // the standalone program does (at the cursor's row, the cursor moves on)
   if ((type == 0xb0) && (m->data1 == 64))
   {
-    unsigned char notes[128];
-    int n = midi_sustainpedal(ch, m->data2, notes);
-    int k;
+    int down = m->data2 >= 64;
+    int pressed = (down) && (!pedaldown[ch]);
+    int voices[MAX_CHN];
+    int playing = (songinit != PLAY_STOPPED);
+    int n, k;
 
-    for (k = 0; k < n; k++)
+    pedaldown[ch] = (unsigned char)down;
+    if (!pressed) return;
+    spread = (midigroupof(ch)) || (midigroupvoices(ch, voices) > 1);
+    n = midigroupvoices(ch, voices);
+    if ((!gui_designeractive()) && (spread) && ((!recordmode) || (playing) || (following)))
     {
-      gtcore_midi off = *m;
-      off.status = (unsigned char)(0x80 | ch);
-      off.data1 = notes[k];
-      off.data2 = 0;
-      handlemidi(&off, framefraction);
+      for (k = 0; k < n; k++)
+      {
+        int c = voices[k];
+        if ((c < 0) || (c >= MAX_CHN)) continue;
+        if (startnote[c]) startreleased[c] = 1;
+        releasenote(c);
+        routednote[c] = 0;
+        routedrecorded[c] = 0;
+        if (recordstate(playing)) recordnote(c, KEYOFF, 0, framefraction, recordstate(playing));
+      }
+      return;
     }
+    if ((spread) && (recordmode) && (!playing) && (!following) && (syncing)) holdevent(MIDI_CONTROL, ch, 64, m->data2);
+    else midi_pushevent_ch(MIDI_CONTROL, ch, 64, m->data2);
     return;
   }
-  if ((type == 0x80) || ((type == 0x90) && (!m->data2)))
-  {
-    if (midi_sustainnoteoff(ch, m->data1)) return;
-  }
-  else if (type == 0x90) midi_sustainnoteon(ch, m->data1);
 
   // A program change (the DAW track's patch): the channel's notes play and
   // are recorded with that instrument from now on. Program 0 (the DAW's

@@ -378,6 +378,14 @@ void waitkeymousenoupdate(void)
 {
 }
 
+// The pattern editor's MIDI routing (goattrk2.c in the tracker): no MIDI here
+int midigroupvoices(int channel, int *voices)
+{
+  (void)channel;
+  voices[0] = 0;
+  return 1;
+}
+
 void getparam(FILE *handle, unsigned *value)
 {
   char *configptr;
