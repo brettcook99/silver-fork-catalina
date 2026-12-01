@@ -601,7 +601,13 @@ the filter type and CC7 the SID voice that goes through the filter: the
 knob's range in three parts, LP / BP / HP and voice 1 / 2 / 3. CC60 is a
 relative (endless) knob that chooses the patch in the SID Designer and the
 instrument in the tracker: value 1 = the next one, 65 = the one before
-(2-63 and 66-127 move that many steps at once). In the tracker CC1 (the mod
+(2-63 and 66-127 move that many steps at once). In the tracker the envelope and
+filter knobs work too, on the tracker's instrument (the one CC60 chooses,
+with the other oscillators of its patch): CC73 attack, CC75 decay, CC70 or
+CC76 sustain, CC72 release (0-127 = 0-F), CC74 the filter cutoff (00-FF)
+and CC71 the resonance (0-F); an instrument without a filter part gets one.
+The message names the instrument, and a knob turned without a pause is one
+undo step. This works in the plugin too. In the tracker CC1 (the mod
 wheel) goes through the rows of the cursor's pattern: up (127) = the first
 row, down (0) = the last. While the song plays and the pattern editor
 follows it, the playback goes there too (as with HOME and END; not while the plugin follows

@@ -394,7 +394,8 @@ int input_nextmidi(void)
     // Control changes (knobs) go to the SID designer at once, if it is
     // shown. In the tracker CC 1 (the mod wheel) scrolls the pattern, CC 60
     // chooses the instrument, CC 90 sets the value of the effect picked in
-    // the effects panel, the others are dropped
+    // the effects panel, CC 73/75/70/76/72/74/71 the instrument's envelope,
+    // cutoff and resonance as in the SID designer; the others are dropped
     if (event == MIDI_CONTROL)
     {
       // CC 64 (the sustain pedal): pressing it (127) enters a note off
@@ -422,6 +423,7 @@ int input_nextmidi(void)
       else if (midinote == 1) patternmodwheel(midi_eventvalue());
       else if (midinote == 60) instrumentknob(midi_eventvalue());
       else if (midinote == 90) retro_fxknob(midi_eventvalue());
+      else gui_trackermidicc(midinote, midi_eventvalue());
       continue;
     }
     note = FIRSTNOTE + midinote - 12;
