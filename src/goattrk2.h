@@ -163,6 +163,7 @@ int midigroupof(int channel);
 int midigroupvoices(int channel, int *voices);
 void seteditstep(int steps);
 void setresomode(int k);
+int resonext(int k, int d, int round);
 void resorestored(void);
 int menucommands(void);
 int numpadcommands(void);

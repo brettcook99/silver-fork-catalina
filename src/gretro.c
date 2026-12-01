@@ -1507,12 +1507,14 @@ void retro_printstatus(void)
   sprintf(textbuffer, "%d", editstep);
   printtextcentered(STEPSCENTER, 36, CEDIT, textbuffer);
 
-  // RESO: the rows per beat times 2. Click to change (a song made with X3
-  // before shows X3)
+  // RESO: the rows per beat times 2, 4, 8 or 16. Click or wheel to change (a
+  // song made with X3 before shows X3)
   printblankc(RESOCOLUMN, 35, CNORMAL, RESOWIDTH);
   printblankc(RESOCOLUMN, 36, CNORMAL, RESOWIDTH);
   printtextcentered(RESOCENTER, 35, CTITLE, "RESO");
-  printtextcentered(RESOCENTER, 36, CEDIT, (resomode == 3) ? "X3" : (resomode == 2) ? "X2" : "OFF");
+  if (resomode > 1) sprintf(textbuffer, "X%d", resomode);
+  else strcpy(textbuffer, "OFF");
+  printtextcentered(RESOCENTER, 36, CEDIT, textbuffer);
 
   // BPM under CHN3 (every RESO, standalone and plugin): the tempo, then the
   // speed multiplier ("150 X2"). While the plugin follows the DAW (SYNC) the
@@ -1875,6 +1877,15 @@ static int retrowheel(void)
     return 1;
   }
 
+  // RESO: up = more rows a beat (not round)
+  if ((mousey >= 35) && (mousex >= RESOCOLUMN) && (mousex < RESOCOLUMN + RESOWIDTH))
+  {
+    int k = resonext(resomode, (d > 0) ? 1 : -1, 0);
+    if (k != resomode) setresomode(k);
+    else gui_message((d > 0) ? "RESO X16 is the most" : "RESO is OFF");
+    return 1;
+  }
+
   return 0;
 }
 
@@ -2176,11 +2187,11 @@ void retro_mousecommands(void)
     if (mouseb & MOUSEB_LEFT) seteditstep(editstep < MAX_EDITSTEP ? editstep + 1 : 0);
     if (mouseb & MOUSEB_RIGHT) seteditstep(editstep > 0 ? editstep - 1 : MAX_EDITSTEP);
   }
-  // RESO: a click (either button) switches OFF / X2. X3 is gone: a song
-  // made with it shows X3, and a click turns it off
+  // RESO: the left button goes OFF, X2, X4, X8, X16 (and round again), the
+  // right one back. A song made with X3 shows X3 (between X2 and X4)
   if ((!prevmouseb) && (mouseb & (MOUSEB_LEFT | MOUSEB_RIGHT)) && (mousex >= RESOCOLUMN) && (mousex < RESOCOLUMN + RESOWIDTH) && (mousey >= 23 + 3 + 9))
   {
-    setresomode((resomode == 1) ? 2 : 1);
+    setresomode(resonext(resomode, (mouseb & MOUSEB_LEFT) ? 1 : -1, 1));
   }
   // BPM: the left button one step faster, the right one slower (the tempo,
   // or the speed multiplier on the X value)

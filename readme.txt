@@ -515,15 +515,18 @@ are skipped after a note is entered, 0-16: with 1 the cursor moves from row
 00 to 02, with 2 from 00 to 03 and so on. It works for the note keys and the
 MIDI keyboard. Click it (right-click: back) or use the mouse wheel over it.
 
-RESO (resolution, next to STEPS on the retro screen) gives twice (X2) as
-many rows per beat, so that notes played in land more finely, for example
-tuplets. Click it for OFF and X2. The music keeps its speed and the plugin
-stays in time with the host: each pattern gets twice the rows, the notes move
-to every second row, every tempo is halved and STEPS counts the finer rows.
-New patterns get 128 rows. The song remembers it: instrument $3F is named
-RESO X2 (songs made with the earlier DOUBLE button open as X2) and holds the
-tempo the song starts with. Each change is one undo step. X3 (three times the
-rows) is gone; a song made with it still shows X3 and a click turns it off.
+RESO (resolution, next to STEPS on the retro screen) gives X2, X4, X8 or
+X16 times as many rows per beat, so that notes played in land more finely,
+for example tuplets and fast runs. Click it (left: OFF, X2, X4, X8, X16 and
+round again; right: back) or turn the mouse wheel over it. The music keeps
+its speed and the plugin stays in time with the host: each pattern gets that
+many times the rows, the notes move to every second, fourth... row, every
+tempo is divided and STEPS counts the finer rows. New patterns get 128 rows
+at every setting. The song remembers it: instrument $3F is named RESO X2,
+RESO X4... (songs made with the earlier DOUBLE button open as X2) and holds
+the tempo the song starts with. Each change is one undo step. X3 (three
+times the rows) is gone; a song made with it still shows X3, between X2 and
+X4.
 
 Under CHN3 BPM shows the song's tempo and, after it, the speed multiplier
 (the title bar's, also called framespeed or multispeed): "150 X2". They work
@@ -567,15 +570,25 @@ the speed table's row 01 (00 xx); a song saved with it gets those E01s
 taken out when it is opened (and the row, when it is the table's only one
 and nothing else uses it), so it plays as it did.
 
-X2 doesn't switch on if a pattern in use would get more than 128 rows (more
-than 64 rows), if a tempo would give rows shorter than 3 frames (X2 needs a
-tempo of 6, 8, 10...: the player has no shorter rows), if the song uses
-funktempo, if instrument $3F is in use or if an instrument's gate timer is
-too long for the faster rows. A message tells which pattern, tempo or
-instrument is the reason. With an empty song
-the patterns just get the new length. Going to fewer rows always works: notes
-in between move to the nearest row, and if one meets another note there it
-is lost; the message counts both, and CTRL+Z brings them back.
+A pattern that would get more than 128 rows (more than 64 rows at X2, 32 at
+X4, 16 at X8, 8 at X16) is split into patterns of 128 rows: free pattern
+numbers (neither in an orderlist nor holding anything) get the pieces and
+the orderlists play them one after the other (a repeated one is written out
+as often as it plays). Rows can't be shorter than 3 frames, and a tempo must
+stay whole frames: when a tempo can't be divided (X4 from tempo 6 at X1, for
+example), the speed multiplier goes up as far as needed, with every tempo
+that many times longer, so the BPM stays (X16 from 125 BPM at X1: X8, 3
+frames a row). The instruments' tables, vibrato and slides then run that
+much faster, as with the multiplier next to BPM. It doesn't switch on if the
+song uses funktempo, if instrument $3F is in use, if there aren't enough
+free patterns or room in an orderlist for the pieces, or if an instrument's
+gate timer is too long for rows that short even at X16. A message tells
+which pattern, tempo or instrument is the reason, and what was split or
+changed. With an empty song the patterns just get the new length, and a new
+song with X4 or more gets the speed multiplier that gives 125 BPM. Going to
+fewer rows always works (the speed multiplier stays, split patterns stay
+split): notes in between move to the nearest row, and if one meets another
+note there it is lost; the message counts both, and CTRL+Z brings them back.
 
 MIDI controllers: in the SID Designer knobs sending CC73, CC75, CC70 (or
 CC76 or CC20) and CC72 set attack, decay, sustain and release of the

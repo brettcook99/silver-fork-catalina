@@ -75,7 +75,7 @@ int midichncount[MAX_CHN] = {1, 1, 1};
 // STEPS (0-16): rows skipped after a note is entered, so that the cursor
 // moves down 1 + editstep rows
 int editstep = 0;
-// RESO: the rows per beat times 1 (off), 2 (X2) or 3 (X3), see setresomode()
+// RESO: the rows per beat times 1 (off), 2, 4, 8 or 16 (3: songs made with X3), see setresomode()
 int resomode = 1;
 // Where the current MIDI note-on goes (set by midichordassign()): the
 // channel (-1 = left out), the row, whether it starts a new row (the
@@ -1589,29 +1589,78 @@ void seteditstep(int steps)
 	editstep = steps;
 }
 
-// RESO (resolution): two (X2) or three (X3) times as many rows per beat, so
-// that notes played in can land more finely (tuplets). The music stays as it
-// is: every pattern gets that many times the rows (its rows on every second
-// or third one), every tempo is divided and a beat is that many times the
-// rows (stepsize), which also keeps the plugin in time with the host. New
-// patterns get 128 rows (X2) or 96 rows (X3: two bars of 12 rows a beat).
+// RESO (resolution): X2, X4, X8 or X16 times as many rows per beat, so that
+// notes played in can land more finely (tuplets, fast runs). The music stays
+// as it is: every pattern gets that many times the rows (its rows on every
+// second, fourth... one), every tempo is divided and a beat is that many
+// times the rows (stepsize), which also keeps the plugin in time with the
+// host. New patterns get 128 rows. A pattern that would get more than 128
+// rows is split into patterns of 128 (free pattern numbers; the orderlists
+// play them one after the other). A tempo that can't be divided (rows
+// shorter than the player's 3 frames, or not whole frames) makes the speed
+// multiplier go up, with every tempo times as much, so that the BPM stays.
+// X3 (three times) was there before: a song made with it shows X3.
 //
 // The song itself tells its RESO, so that it stays when saved and loaded, and
-// so that undo and redo work: instrument $3F is named RESO X2 or RESO X3 (or
+// so that undo and redo work: instrument $3F is named RESO X2, X4... (or
 // DOUBLE, as songs made with the DOUBLE button are), and its attack/decay is
 // the tempo the song starts with (the player's and the packer's "tempo
 // instrument")
 #define RESOINSTR (MAX_INSTR - 1)
-#define RESOMAX 3
+#define RESOMAX 16
 // The player's shortest row (tempo 3; lower values are funktempo)
 #define RESOLOWEST 3
 
 static int resooldlength = 64;
 
-static const char *const resoname[RESOMAX + 1] = { "", "", "RESO X2", "RESO X3" };
 static const char doublename[] = "DOUBLE";
 
-// New patterns' rows with RESO X2 / X3
+// The RESO settings in order (X3 only for songs made with it)
+static const int resosteps[] = { 1, 2, 4, 8, 16 };
+#define RESOSTEPS ((int)(sizeof resosteps / sizeof resosteps[0]))
+
+static int resovalid(int k)
+{
+	return (k == 1) || (k == 2) || (k == 3) || (k == 4) || (k == 8) || (k == 16);
+}
+
+// Instrument $3F's name with RESO k
+static const char *resoname(int k)
+{
+	static char name[MAX_INSTRNAMELEN];
+
+	sprintf(name, "RESO X%d", k);
+	return name;
+}
+
+// "X2", "X16" or "OFF"
+static const char *resoshort(int k)
+{
+	static char text[8];
+
+	if (k > 1) sprintf(text, "X%d", k);
+	else strcpy(text, "OFF");
+	return text;
+}
+
+// The RESO d steps on from k (d > 0 more rows, d < 0 fewer); round = 1: past
+// the last one it starts again at the other end
+int resonext(int k, int d, int round)
+{
+	int i;
+
+	// X3 lies between X2 and X4
+	if (k == 3) return (d > 0) ? 4 : 2;
+	for (i = 0; (i < RESOSTEPS) && (resosteps[i] != k); i++);
+	if (i >= RESOSTEPS) i = 0;
+	i += d;
+	if (round) i = ((i % RESOSTEPS) + RESOSTEPS) % RESOSTEPS;
+	else if (i < 0) i = 0;
+	else if (i > RESOSTEPS - 1) i = RESOSTEPS - 1;
+	return resosteps[i];
+}
+
+// New patterns' rows with RESO k (X3: 96, two bars of 12 rows a beat)
 static int resopatternlength(int k)
 {
 	return (k == 3) ? 96 : MAX_PATTROWS;
@@ -1640,27 +1689,56 @@ int songreso(void)
 	if (!strncmp(in->name, doublename, MAX_INSTRNAMELEN)) return 2;
 	for (k = 2; k <= RESOMAX; k++)
 	{
-		if (!strncmp(in->name, resoname[k], MAX_INSTRNAMELEN)) return k;
+		if ((resovalid(k)) && (!strncmp(in->name, resoname(k), MAX_INSTRNAMELEN))) return k;
 	}
 	return 1;
 }
 
-// Marks the song as one with RESO k, starting at the default tempo
+// Marks the song as one with RESO k, starting at the default tempo (divided
+// by k; at least the player's shortest row)
 static void resomark(int k)
 {
 	INSTR *in = &instr[RESOINSTR];
+	int t = resodefaulttempo() / k;
 
 	clearinstr(RESOINSTR);
-	in->ad = resodefaulttempo() / k;
-	strcpy(in->name, resoname[k]);
+	in->ad = (t < RESOLOWEST) ? RESOLOWEST : t;
+	strcpy(in->name, resoname(k));
 }
 
-// A tempo of the song with RESO from becomes this with RESO to (0 if it
-// can't: not a whole number of frames, or shorter than the player's rows)
-static int resotempo(int tempo, int from, int to)
+// A new song with RESO k: as resomark(), and if the default tempo can't be
+// divided by k into rows of 3 frames or more, the speed multiplier goes up
+// until it can (X16 at 1x: 8x, 3 frames a row), so the song starts at the
+// usual 125 BPM (PAL)
+static void resonewsong(int k)
 {
-	if ((tempo * from) % to) return 0;
-	tempo = tempo * from / to;
+	int m = editorInfo.multiplier ? editorInfo.multiplier : 1;
+
+	while ((m < 16) && (((6 * m) % k) || (6 * m / k < RESOLOWEST))) m++;
+	if ((!((6 * m) % k)) && (6 * m / k >= RESOLOWEST) && (m != (int)editorInfo.multiplier))
+	{
+		editorInfo.multiplier = m;
+		multipliersync();
+	}
+	resomark(k);
+}
+
+// The speed multiplier in half steps (0 = 25 Hz)
+static int resospeed(int m)
+{
+	return m ? 2 * m : 1;
+}
+
+// A tempo of the song with RESO from at speed multiplier m becomes this with
+// RESO to at multiplier m2 (the same BPM; 0 if it can't: not a whole number
+// of frames, or shorter than the player's rows)
+static int resotempo(int tempo, int from, int to, int m, int m2)
+{
+	int num = tempo * from * resospeed(m2);
+	int den = to * resospeed(m);
+
+	if (num % den) return 0;
+	tempo = num / den;
 	if (tempo < RESOLOWEST) return 0;
 	return (tempo > 0x7f) ? 0x7f : tempo;
 }
@@ -1713,27 +1791,178 @@ static int resostarttempo(void)
 	return ((in->ad >= 2) && (!in->ptr[WTBL])) ? in->ad : resodefaulttempo();
 }
 
-// Whether the song can go from RESO from to RESO to. If not, the message says
-// why. Off always works (notes in between move to the nearest row)
-static int resocanchange(int from, int to)
+// The patterns any orderlist plays (also those of incomplete subtunes)
+static void resoreferenced(unsigned char *refd)
+{
+	int s, c, e;
+
+	memset(refd, 0, MAX_PATT);
+	for (s = 0; s < MAX_SONGS; s++)
+	{
+		for (c = 0; c < MAX_CHN; c++)
+		{
+			for (e = 0; (e < MAX_SONGLEN) && (songorder[s][c][e] != LOOPSONG); e++)
+			{
+				if (songorder[s][c][e] < MAX_PATT) refd[songorder[s][c][e]] = 1;
+			}
+		}
+	}
+}
+
+// Going to more rows (from -> to): the patterns that get more than 128 rows
+// are split. pieces[p] = how many patterns p becomes (1 = not split); the
+// new ones take the free pattern numbers (neither played nor holding
+// anything) in order: freep[]. Returns the number of new patterns needed, or
+// -1 if there aren't enough free ones (the message says so)
+static int resopieces(int from, int to, int empty, unsigned char *pieces, int *freep, const char *what)
+{
+	unsigned char refd[MAX_PATT];
+	int need = 0, nfree = 0, p;
+
+	memset(pieces, 1, MAX_PATT);
+	if ((empty) || (to <= from)) return 0;
+	resoreferenced(refd);
+	for (p = 0; p < MAX_PATT; p++)
+	{
+		int len = resolength(pattlen[p], from, to);
+
+		if ((len > MAX_PATTROWS) && ((refd[p]) || (!patternempty(p))))
+		{
+			pieces[p] = (len + MAX_PATTROWS - 1) / MAX_PATTROWS;
+			need += pieces[p] - 1;
+		}
+	}
+	for (p = 0; p < MAX_PATT; p++)
+	{
+		if ((!refd[p]) && (patternempty(p)) && (pieces[p] == 1)) freep[nfree++] = p;
+	}
+	if (need > nfree)
+	{
+		gui_message("RESO %s: the patterns longer than %d rows would need %d new patterns, %d are free",
+			resoshort(to), MAX_PATTROWS * from / to, need, nfree);
+		return -1;
+	}
+	return need;
+}
+
+// The orderlist entries of subtune s, channel c with the split patterns
+// played one after the other (a repeated split pattern is written out as
+// often as it plays). The new entries go to out (with LOOPSONG and the
+// restart position after them); returns how many there are (more than fit:
+// MAX_SONGLEN)
+static int resoorderlist(int s, int c, const unsigned char *pieces, unsigned char piecepatt[MAX_PATT][MAX_SONGLEN],
+	unsigned char *out)
+{
+	unsigned char *ol = songorder[s][c];
+	int newpos[MAX_SONGLEN + 1];
+	int len = 0, n = 0, e, k, r;
+
+	while ((len < MAX_SONGLEN) && (ol[len] != LOOPSONG)) len++;
+	for (e = 0; e < len; e++)
+	{
+		newpos[e] = n;
+		// A repeat before a split pattern: the pieces that many times
+		if ((ol[e] >= REPEAT) && (ol[e] < TRANSDOWN) && (e + 1 < len) && (ol[e + 1] < MAX_PATT) && (pieces[ol[e + 1]] > 1))
+		{
+			int p = ol[e + 1];
+			newpos[e + 1] = n;
+			for (r = 0; r <= ol[e] - REPEAT; r++)
+			{
+				for (k = 0; k < pieces[p]; k++)
+				{
+					if (n >= MAX_SONGLEN - 1) return MAX_SONGLEN;
+					out[n++] = k ? piecepatt[p][k] : p;
+				}
+			}
+			e++;
+			continue;
+		}
+		if ((ol[e] < MAX_PATT) && (pieces[ol[e]] > 1))
+		{
+			for (k = 0; k < pieces[ol[e]]; k++)
+			{
+				if (n >= MAX_SONGLEN - 1) return MAX_SONGLEN;
+				out[n++] = k ? piecepatt[ol[e]][k] : ol[e];
+			}
+			continue;
+		}
+		if (n >= MAX_SONGLEN - 1) return MAX_SONGLEN;
+		out[n++] = ol[e];
+	}
+	newpos[len] = n;
+	out[n] = LOOPSONG;
+	// The restart position
+	r = (len < MAX_SONGLEN) ? ol[len + 1] : 0;
+	out[n + 1] = (r <= len) ? newpos[r] : 0;
+	return n;
+}
+
+// The speed multiplier the song needs for RESO to: the lowest from the one
+// set up to 16x that divides every tempo (the start tempo and the tempo
+// commands) into whole frames, rows longer than the highest gate timer of
+// the instruments used (maxgate, when the rows get shorter). The shortest
+// tempo then goes to *fastest. -1 if none does; the message says why
+static int resomultiplier(int from, int to, int maxgate, int gateins, int *fastest, const char *what)
+{
+	int m = editorInfo.multiplier;
+	int m2, c, d, divided = 0;
+
+	for (m2 = m; m2 <= 16; m2 = m2 ? m2 + 1 : 1)
+	{
+		int ok = 1;
+		int f = resotempo(resostarttempo(), from, to, m, m2);
+
+		if (!f) ok = 0;
+		for (c = 0; (c < MAX_PATT) && (ok); c++)
+		{
+			for (d = 0; (d < pattlen[c]) && (ok); d++)
+			{
+				unsigned char *row = &pattern[c][d*4];
+
+				if (row[2] == CMD_SETTEMPO)
+				{
+					int t = resotempo(row[3] & 0x7f, from, to, m, m2);
+					if (!t) ok = 0;
+					else if (t < f) f = t;
+				}
+			}
+		}
+		if (ok) divided = 1;
+		// The player reads the next row this many frames before it starts
+		if ((ok) && (to > from) && (f <= maxgate)) ok = 0;
+		if (ok)
+		{
+			*fastest = f;
+			return m2;
+		}
+	}
+	if (divided)
+		gui_message("%s: instrument %02X's gate timer %02X needs longer rows, even at speed multiplier X16", what, gateins, maxgate);
+	else
+		gui_message("%s: the tempo (F%02X) can't be made whole frames a row, even at speed multiplier X16", what, resostarttempo());
+	return -1;
+}
+
+// Whether the song can go from RESO from to RESO to, and how: the speed
+// multiplier (*mult) and the patterns split (pieces[], freep[], *needed).
+// If not, the message says why. Off always works (notes in between move to
+// the nearest row)
+static int resocanchange(int from, int to, int *mult, unsigned char *pieces, int *freep, int *needed)
 {
 	INSTR *in = &instr[RESOINSTR];
 	unsigned char used[MAX_INSTR];
-	int start, fastest, empty, c, d;
-	const char *what = resoname[to];
+	int fastest, empty, c, d, m, maxgate = -1, gateins = 1;
+	char what[16];
 
+	strcpy(what, "RESO ");
+	strcat(what, resoshort(to));
+	*mult = editorInfo.multiplier;
+	*needed = 0;
+	memset(pieces, 1, MAX_PATT);
 	if (to == 1) return 1;
 	if ((from == 1) && ((in->name[0]) || (in->ptr[WTBL]) || (in->ptr[PTBL]) || (in->ptr[FTBL]) || (in->ptr[STBL])))
 	{
 		gui_message("%s needs instrument 3F, which is in use", what);
-		return 0;
-	}
-	start = resostarttempo();
-	fastest = resotempo(start, from, to);
-	if (!fastest)
-	{
-		gui_message("%s: tempo %02X can't be divided (%s needs %02X, %02X, %02X...)", what, start * from, what + 5,
-			RESOLOWEST * to, (RESOLOWEST + 1) * to, (RESOLOWEST + 2) * to);
 		return 0;
 	}
 
@@ -1743,11 +1972,6 @@ static int resocanchange(int from, int to)
 	used[1] = 1;  // Every channel starts on instrument 1
 	for (c = 0; c < MAX_PATT; c++)
 	{
-		if ((!empty) && (to > from) && (resolength(pattlen[c], from, to) > MAX_PATTROWS) && ((pattused[c]) || (!patternempty(c))))
-		{
-			gui_message("%s: pattern %02X is longer than %d rows", what, c, MAX_PATTROWS * from / to);
-			return 0;
-		}
 		for (d = 0; d < pattlen[c]; d++)
 		{
 			unsigned char *row = &pattern[c][d*4];
@@ -1758,29 +1982,45 @@ static int resocanchange(int from, int to)
 				gui_message("%s: the funktempo in pattern %02X can't be divided", what, c);
 				return 0;
 			}
-			if (row[2] == CMD_SETTEMPO)
-			{
-				int tempo = resotempo(row[3] & 0x7f, from, to);
+		}
+	}
+	for (c = 1; c < RESOINSTR; c++)
+	{
+		if ((used[c]) && ((int)(instr[c].gatetimer & 0x3f) > maxgate))
+		{
+			maxgate = instr[c].gatetimer & 0x3f;
+			gateins = c;
+		}
+	}
+	m = resomultiplier(from, to, maxgate, gateins, &fastest, what);
+	if (m < 0) return 0;
+	*needed = resopieces(from, to, empty, pieces, freep, what);
+	if (*needed < 0) return 0;
 
-				if (!tempo)
+	// The orderlists with the split patterns must fit
+	if (*needed)
+	{
+		static unsigned char piecepatt[MAX_PATT][MAX_SONGLEN];
+		unsigned char out[MAX_SONGLEN + 2];
+		int s, n = 0, p, k;
+
+		for (p = 0; p < MAX_PATT; p++)
+		{
+			for (k = 1; k < pieces[p]; k++) piecepatt[p][k] = (unsigned char)freep[n++];
+		}
+		for (s = 0; s < MAX_SONGS; s++)
+		{
+			for (c = 0; c < MAX_CHN; c++)
+			{
+				if (resoorderlist(s, c, pieces, piecepatt, out) >= MAX_SONGLEN)
 				{
-					gui_message("%s: tempo %02X in pattern %02X can't be divided", what, row[3] & 0x7f, c);
+					gui_message("%s: subtune %02X's orderlist would get too long with the patterns split", what, s);
 					return 0;
 				}
-				if (tempo < fastest) fastest = tempo;
 			}
 		}
 	}
-	// The player reads the next row this many frames before it starts (rows
-	// get shorter only with more of them)
-	for (c = 1; (to > from) && (c < RESOINSTR); c++)
-	{
-		if ((used[c]) && ((instr[c].gatetimer & 0x3f) >= fastest))
-		{
-			gui_message("%s: instrument %02X's gate timer must be below %02X", what, c, fastest);
-			return 0;
-		}
-	}
+	*mult = m;
 	return 1;
 }
 
@@ -1788,8 +2028,8 @@ static int resocanchange(int from, int to)
 // its time (an exact one if there is one). Going to fewer rows, a note that
 // meets another one on its new row is lost (counted in lost), one that moves
 // is counted in moved. With an empty song (empty) the pattern just gets the
-// new patterns' length
-static void resopattern(int p, int from, int to, int empty, int *moved, int *lost)
+// new patterns' length. The tempo commands go from speed multiplier m to m2
+static void resopattern(int p, int from, int to, int m, int m2, int empty, int *moved, int *lost)
 {
 	unsigned char old[MAX_PATTROWS*4+4];
 	unsigned char filled[MAX_PATTROWS];
@@ -1864,7 +2104,7 @@ static void resopattern(int p, int from, int to, int empty, int *moved, int *los
 
 			if (tempo >= 2)
 			{
-				int t = (tempo * from) / to;
+				int t = tempo * from * resospeed(m2) / (to * resospeed(m));
 
 				if (t > 0x7f) t = 0x7f;
 				if (t < RESOLOWEST) t = RESOLOWEST;
@@ -1874,6 +2114,33 @@ static void resopattern(int p, int from, int to, int empty, int *moved, int *los
 	}
 	for (d = newlen; d <= MAX_PATTROWS; d++) pattern[p][d*4] = ENDPATT;
 	pattlen[p] = newlen;
+}
+
+// Splits pattern p (before it gets RESO to instead of from) into pieces[p]
+// patterns of 128 rows' worth: p keeps the first, piecepatt[p][1...] get the
+// others
+static void resosplit(int p, int from, int to, int pieces, const unsigned char *piecepatt)
+{
+	int size = MAX_PATTROWS * from / to;
+	int len = pattlen[p];
+	int k, d;
+
+	for (k = pieces - 1; k >= 0; k--)
+	{
+		int q = k ? piecepatt[k] : p;
+		int first = k * size;
+		int n = len - first;
+
+		if (n > size) n = size;
+		if (n < 1) n = 1;
+		if (q != p)
+		{
+			memset(pattern[q], 0, (MAX_PATTROWS + 1) * 4);
+			for (d = 0; d < n; d++) memcpy(&pattern[q][d*4], &pattern[p][(first + d)*4], 4);
+		}
+		for (d = n; d <= MAX_PATTROWS; d++) pattern[q][d*4] = ENDPATT;
+		pattlen[q] = n;
+	}
 }
 
 // What goes with the song's RESO: a beat's rows and new patterns' rows
@@ -1908,20 +2175,26 @@ static void resounlock(void)
 #endif
 }
 
-// Sets RESO (1 = off, 2 = X2, 3 = X3; one undo step). Stays as it is if the
-// song can't be changed
+// Sets RESO (1 = off, 2 = X2, 4 = X4, 8 = X8, 16 = X16; one undo step).
+// Stays as it is if the song can't be changed
 void setresomode(int k)
 {
+	static unsigned char piecepatt[MAX_PATT][MAX_SONGLEN];
+	unsigned char pieces[MAX_PATT];
+	int freep[MAX_PATT];
 	INSTR *in = &instr[RESOINSTR];
 	GTUNDO_OBJECT *undo;
 	int from = resomode;
-	int moved = 0, lost = 0;
-	int empty, start, c;
+	int m = editorInfo.multiplier;
+	int moved = 0, lost = 0, needed = 0, m2, split = 0;
+	int empty, start, c, s, n, p;
+	int cursorpiece = 0, cursorrow = editorInfo.eppos;
+	int cursorpatt = editorUndoInfo.editorInfo[editorInfo.epchn].epnum;
+	char extra[96];
 
-	if (k < 1) k = 1;
-	if (k > RESOMAX) k = RESOMAX;
+	if (!resovalid(k)) k = 1;
 	if (k == from) return;
-	if (!resocanchange(from, k)) return;
+	if (!resocanchange(from, k, &m2, pieces, freep, &needed)) return;
 
 	// While following the host the plugin goes on playing
 #ifdef GT_PLUGIN
@@ -1935,11 +2208,71 @@ void setresomode(int k)
 		undoAreaSetCheckForChange(UNDO_AREA_PATTERN, c, UNDO_AREA_DIRTY_CHECK);
 	undoAreaSetCheckForChange(UNDO_AREA_PATTERN_LEN, 0, UNDO_AREA_DIRTY_CHECK);
 	undoAreaSetCheckForChange(UNDO_AREA_INSTRUMENTS, RESOINSTR, UNDO_AREA_DIRTY_CHECK);
+
 	empty = songempty();
 	start = resostarttempo();
-	for (c = 0; c < MAX_PATT; c++) resopattern(c, from, k, empty, &moved, &lost);
-	start = start * from / k;
+
+	// Patterns that would get more than 128 rows: split, the orderlists
+	// play the pieces one after the other
+	if (needed)
+	{
+		unsigned char out[MAX_SONGLEN + 2];
+
+		n = 0;
+		for (p = 0; p < MAX_PATT; p++)
+		{
+			int kk;
+			for (kk = 1; kk < pieces[p]; kk++) piecepatt[p][kk] = (unsigned char)freep[n++];
+		}
+		for (s = 0; s < MAX_SONGS; s++)
+		{
+			for (c = 0; c < MAX_CHN; c++)
+			{
+				undoAreaSetCheckForChange(UNDO_AREA_ORDERLIST, c + s * MAX_CHN, UNDO_AREA_DIRTY_CHECK);
+				n = resoorderlist(s, c, pieces, piecepatt, out);
+				memcpy(songorder[s][c], out, n + 2);
+			}
+		}
+		undoAreaSetCheckForChange(UNDO_AREA_ORDERLIST_LEN, 0, UNDO_AREA_DIRTY_CHECK);
+		updateUndoBuffer(UNDO_AREA_CHANNEL_EDITOR_INFO);
+		undoAreaSetCheckForChange(UNDO_AREA_CHANNEL_EDITOR_INFO, 0, UNDO_AREA_DIRTY_CHECK);
+		// The cursor goes to the piece with its row
+		if (pieces[cursorpatt] > 1)
+		{
+			int size = MAX_PATTROWS * from / k;
+			cursorpiece = cursorrow / size;
+			if (cursorpiece >= pieces[cursorpatt]) cursorpiece = pieces[cursorpatt] - 1;
+			cursorrow -= cursorpiece * size;
+		}
+		for (p = 0; p < MAX_PATT; p++)
+		{
+			if (pieces[p] > 1)
+			{
+				resosplit(p, from, k, pieces[p], piecepatt[p]);
+				split++;
+			}
+		}
+		for (c = 0; c < MAX_CHN; c++)
+		{
+			int e = editorUndoInfo.editorInfo[c].epnum;
+			if ((e < MAX_PATT) && (pieces[e] > 1))
+			{
+				int piece = (cursorpiece < pieces[e]) ? cursorpiece : pieces[e] - 1;
+				if (piece) editorUndoInfo.editorInfo[c].epnum = piecepatt[e][piece];
+			}
+		}
+		countpatternlengths();
+	}
+
+	for (c = 0; c < MAX_PATT; c++) resopattern(c, from, k, m, m2, empty, &moved, &lost);
+	start = start * from * resospeed(m2) / (k * resospeed(m));
 	if (start > 0xff) start = 0xff;
+	if (start < RESOLOWEST) start = RESOLOWEST;
+	if (m2 != m)
+	{
+		editorInfo.multiplier = m2;
+		multipliersync();
+	}
 	if (k > 1)
 	{
 		resomark(k);
@@ -1954,7 +2287,7 @@ void setresomode(int k)
 	resoapply(k);
 
 	// The cursor stays on the same music
-	editorInfo.eppos = (2 * editorInfo.eppos * k + from - 1) / (2 * from);
+	editorInfo.eppos = (2 * cursorrow * k + from - 1) / (2 * from);
 	if (editorInfo.eppos > pattlen[editorUndoInfo.editorInfo[editorInfo.epchn].epnum])
 		editorInfo.eppos = pattlen[editorUndoInfo.editorInfo[editorInfo.epchn].epnum];
 	editorInfo.epview = editorInfo.eppos - VISIBLEPATTROWS / 2;
@@ -1962,18 +2295,33 @@ void setresomode(int k)
 
 	if (undoValidateUndoAreas(undo) == 0) undoFreeUndoObject(undo);
 	resounlock();
+
+	extra[0] = 0;
+	if (m2 != m)
+	{
+		char t[48];
+		if (m) sprintf(t, ", speed multiplier X%d (was X%d)", m2, m);
+		else sprintf(t, ", speed multiplier X%d (was 25 Hz)", m2);
+		strcat(extra, t);
+	}
+	if (split)
+	{
+		char t[48];
+		sprintf(t, ", %d pattern%s split", split, (split == 1) ? "" : "s");
+		strcat(extra, t);
+	}
 	if ((lost) && (moved))
-		gui_message("RESO %s: %d note%s moved to the nearest row, %d lost (CTRL+Z undoes)", (k > 1) ? resoname[k] + 5 : "OFF",
-			moved, (moved == 1) ? "" : "s", lost);
+		gui_message("RESO %s: %d note%s moved to the nearest row, %d lost%s (CTRL+Z undoes)", resoshort(k),
+			moved, (moved == 1) ? "" : "s", lost, extra);
 	else if (lost)
-		gui_message("RESO %s: %d note%s lost, meeting another on its row (CTRL+Z undoes)", (k > 1) ? resoname[k] + 5 : "OFF",
-			lost, (lost == 1) ? "" : "s");
+		gui_message("RESO %s: %d note%s lost, meeting another on its row%s (CTRL+Z undoes)", resoshort(k),
+			lost, (lost == 1) ? "" : "s", extra);
 	else if (moved)
-		gui_message("RESO %s: %d note%s moved to the nearest row", (k > 1) ? resoname[k] + 5 : "OFF", moved, (moved == 1) ? "" : "s");
+		gui_message("RESO %s: %d note%s moved to the nearest row%s", resoshort(k), moved, (moved == 1) ? "" : "s", extra);
 	else if (k > 1)
-		gui_message("RESO %s: %d times the rows per beat, new patterns %d rows", resoname[k] + 5, k, resopatternlength(k));
+		gui_message("RESO %s: %d times the rows per beat, new patterns %d rows%s", resoshort(k), k, resopatternlength(k), extra);
 	else
-		gui_message("RESO OFF");
+		gui_message("RESO OFF%s", extra);
 }
 
 // The song has changed by itself (loaded, undo, redo): RESO follows it
@@ -2477,7 +2825,7 @@ static void newsong(void)
 
 	stopsong();
 	clearsong(1, 1, 1, 1, 1);
-	if (resomode > 1) resomark(resomode);
+	if (resomode > 1) resonewsong(resomode);
 	for (c = 0; c < MAX_CHN; c++)
 	{
 		editorUndoInfo.editorInfo[c].epnum = c;
