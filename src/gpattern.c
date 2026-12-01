@@ -349,6 +349,44 @@ static void midipolynote(int note)
   if (!midinoteplayed) playtestnote(note, editorInfo.einum, c);
 }
 
+// The sustain pedal (MIDI CC 64) pressed: a keyoff (---) on the tracks the
+// pedal's MIDI channel plays, as its notes go there (MIDI CURSOR: the
+// cursor's track, or from it on 2-3 PATTERNS; MIDI INPUT 1-3: the channel's
+// tracks). While recording (following the playback) on the row playing,
+// else in edit mode at the cursor's row (the cursor moves on). Their notes
+// are let go, also in jam mode
+static void pedalkeyoff(void)
+{
+  int voices[MAX_CHN];
+  int n = midigroupvoices(midinotechannel, voices);
+  int k, atcursor = 0;
+
+  for (k = 0; k < n; k++)
+  {
+    int v = voices[k];
+    int patt, row, trans, skip;
+
+    if ((v < 0) || (v >= MAX_CHN)) continue;
+    if (patternrecording())
+    {
+      if (playrecordrow(v, 0.5, &patt, &row, &trans, &skip)) recordnoteat(patt, row, trans, KEYOFF, 0);
+    }
+    else if (recordmode)
+    {
+      int p = editorUndoInfo.editorInfo[v].epnum;
+
+      if (editorInfo.eppos < pattlen[p])
+      {
+        pattern[p][editorInfo.eppos*4] = KEYOFF;
+        pattern[p][editorInfo.eppos*4+1] = 0;
+      }
+      atcursor = 1;
+    }
+    playtestnote(KEYOFF, 0, v);
+  }
+  if ((atcursor) && (autoadvance < 2)) noteadvance();
+}
+
 // While the song plays and the editor follows it, HOME / END / PGUP / PGDN
 // move the playback there (as the numpad's row jumps do), within the
 // patterns shown: the cursor alone would be taken back by the playback.
@@ -720,10 +758,11 @@ void patterncommands(void)
     // delete the row, which BACKSPACE does now (see below)
     if ((rawkey == KEY_DEL) && (!editorInfo.epcolumn)) newnote = REST;
     if ((rawkey == 0x14) && (!editorInfo.epcolumn)) newnote = KEYOFF;
-    // CTRL+SHIFT+RETURN (CMD+SHIFT+RETURN too on macOS) enters a keyoff, in
-    // any column like a MIDI note (the sustain pedal did this before; it
-    // switches between edit and jam mode now). CAPSLOCK enters one too
-    if ((rawkey == KEY_ENTER) && (shiftonlypressed) && ((ctrlpressed) || (metapressed)) && (!altpressed))
+    // CTRL+SHIFT+RETURN (CMD+SHIFT+RETURN too on macOS) and the sustain
+    // pedal (MIDI CC 64 pressed) enter a keyoff, in any column like a MIDI
+    // note. CAPSLOCK enters one too
+    if (midikeyoff) pedalkeyoff();
+    else if ((rawkey == KEY_ENTER) && (shiftonlypressed) && ((ctrlpressed) || (metapressed)) && (!altpressed))
       newnote = KEYOFF;
     // RETURN goes back to the start of the song without playing, as in a
     // DAW. What RETURN did in the other columns is SHIFT+RETURN's: go to the

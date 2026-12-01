@@ -956,7 +956,7 @@ static void retromainloop(void)
 			displayupdate();
 			getkey();
 			macmenu_setstate(recordmode, followmode);
-			if ((rawkey) || (key) || (mouseb) || ((prevmouseb) && (!mouseb)) || (mousewheel) || (midinoteon) || (midinoteoff) || (menucommand))
+			if ((rawkey) || (key) || (mouseb) || ((prevmouseb) && (!mouseb)) || (mousewheel) || (midinoteon) || (midinoteoff) || (midikeyoff) || (menucommand))
 			{
 				input = 1;
 				break;
@@ -967,7 +967,7 @@ static void retromainloop(void)
 
 		if ((input) && (!exitprogram))
 		{
-			int midi = (midinoteon) || (midinoteoff);
+			int midi = (midinoteon) || (midinoteoff) || (midikeyoff);
 
 			converthex();
 			docommand();
@@ -1031,7 +1031,7 @@ void waitkeymouse(void)
 		if ((rawkey) || (key)) break;
 		if (win_quitted) break;
 		if (mouseb) break;
-		if ((midinoteon) || (midinoteoff)) break;
+		if ((midinoteon) || (midinoteoff) || (midikeyoff)) break;
 		if (menucommand) break;
 	}
 
@@ -1214,7 +1214,7 @@ void docommand(void)
 		// (ALT+DEL marks the patterns it changes itself)
 		if (((rawkey == KEY_DEL) || (rawkey == KEY_BACKSPACE)) && (editorInfo.epmarkchn != -1))
 			undoAreaSetCheckForChange(UNDO_AREA_PATTERN, editorUndoInfo.editorInfo[editorInfo.epmarkchn].epnum, UNDO_AREA_DIRTY_CHECK);
-		if (((midinoteon) && ((midichord > 1) || (midinoterouted))) || ((ctrlpressed) && ((rawkey == KEY_LEFT) || (rawkey == KEY_RIGHT))) ||
+		if (((midinoteon) && ((midichord > 1) || (midinoterouted))) || (midikeyoff) || ((ctrlpressed) && ((rawkey == KEY_LEFT) || (rawkey == KEY_RIGHT))) ||
 			((altpressed) && ((rawkey == KEY_UP) || (rawkey == KEY_DOWN))))
 		{
 			for (int i = 0;i < MAX_CHN;i++)

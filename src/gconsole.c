@@ -36,6 +36,12 @@ int metapressed = 0;
 int cursorflashdelay = 0;
 int midinoteon = 0;
 int midinoteoff = 0;
+// The sustain pedal (MIDI CC 64) was pressed: a note off (---) in the
+// pattern editor, as CTRL+SHIFT+RETURN enters
+int midikeyoff = 0;
+// Whether each MIDI channel's pedal is down (only pressing it counts: a
+// pedal may send many values while it is down, and a DAW sends 0 at stop)
+static unsigned char midipedal[16];
 unsigned midinotetime = 0;
 // Where the note hook (goattrk2.c midinotehook()) sent the note, and whether
 // it has played it already (MIDIASSIGN_...)
@@ -365,6 +371,7 @@ int input_nextmidi(void)
 
   midinoteon = 0;
   midinoteoff = 0;
+  midikeyoff = 0;
 
   // A cursor button of the MIDI controller held down repeats
   if ((ctrlbheld >= 0) && ((int)(SDL_GetTicks() - ctrlbnext) >= 0))
@@ -390,6 +397,27 @@ int input_nextmidi(void)
     // the effects panel, the others are dropped
     if (event == MIDI_CONTROL)
     {
+      // CC 64 (the sustain pedal): pressing it (127) enters a note off
+      // (---) in the pattern editor, as CTRL+SHIFT+RETURN does: at the
+      // cursor (which moves on) or, while recording, on the row playing.
+      // Letting it go (0) does nothing
+      if (midinote == 64)
+      {
+        int ch = midi_eventchannel() & 0xf;
+        int down = midi_eventvalue() >= 64;
+        int pressed = (down) && (!midipedal[ch]);
+
+        midipedal[ch] = down;
+        if ((pressed) && (!gui_designeractive()))
+        {
+          midikeyoff = 1;
+          midinotetime = midi_eventtime();
+          midinotechannel = ch;
+          midinoteassign = 0;
+          return 1;
+        }
+        continue;
+      }
       if (gui_designeractive()) gui_designermidicc(midinote, midi_eventvalue());
       else if (midinote == 1) patternmodwheel(midi_eventvalue());
       else if (midinote == 60) instrumentknob(midi_eventvalue());
@@ -635,5 +663,6 @@ void getkey(void)
   hadkey = input_nextkey();
   midinoteon = 0;
   midinoteoff = 0;
+  midikeyoff = 0;
   if (!hadkey) input_nextmidi();
 }
