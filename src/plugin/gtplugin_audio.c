@@ -652,9 +652,10 @@ static void handlemidi(const gtcore_midi *m, double framefraction)
   int ev;
   int spread;
 
-  // The sustain pedal (CC 64, each MIDI channel's own): pressing it (127)
-  // puts a note off (---) in, as CTRL+SHIFT+RETURN does; letting it go (0)
-  // does nothing (a DAW sends 0 when it stops). On a channel played here
+  // The sustain pedal (CC 64, each MIDI channel's own): letting it go (127
+  // to 0) puts a note off (---) in, as CTRL+SHIFT+RETURN does; pressing it
+  // does nothing (nor does the 0 a DAW sends when it stops, unless the pedal
+  // was down). On a channel played here
   // (MIDI INPUT 1-3, 2-3 PATTERNS) while playing, following the DAW or in
   // jam mode, its voices' notes are let go and, recording, the --- goes on
   // the row playing, at the pedal's time. Otherwise the editor enters it as
@@ -662,13 +663,13 @@ static void handlemidi(const gtcore_midi *m, double framefraction)
   if ((type == 0xb0) && (m->data1 == 64))
   {
     int down = m->data2 >= 64;
-    int pressed = (down) && (!pedaldown[ch]);
+    int released = (!down) && (pedaldown[ch]);
     int voices[MAX_CHN];
     int playing = (songinit != PLAY_STOPPED);
     int n, k;
 
     pedaldown[ch] = (unsigned char)down;
-    if (!pressed) return;
+    if (!released) return;
     spread = (midigroupof(ch)) || (midigroupvoices(ch, voices) > 1);
     n = midigroupvoices(ch, voices);
     if ((!gui_designeractive()) && (spread) && ((!recordmode) || (playing) || (following)))
@@ -685,8 +686,18 @@ static void handlemidi(const gtcore_midi *m, double framefraction)
       }
       return;
     }
-    if ((spread) && (recordmode) && (!playing) && (!following) && (syncing)) holdevent(MIDI_CONTROL, ch, 64, m->data2);
-    else midi_pushevent_ch(MIDI_CONTROL, ch, 64, m->data2);
+    // The editor enters it when its pedal goes up after going down
+    // (input_nextmidi()): it gets both, the press having stayed here
+    if ((spread) && (recordmode) && (!playing) && (!following) && (syncing))
+    {
+      holdevent(MIDI_CONTROL, ch, 64, 127);
+      holdevent(MIDI_CONTROL, ch, 64, 0);
+    }
+    else
+    {
+      midi_pushevent_ch(MIDI_CONTROL, ch, 64, 127);
+      midi_pushevent_ch(MIDI_CONTROL, ch, 64, 0);
+    }
     return;
   }
 

@@ -58,10 +58,11 @@ terms cover the "VST" name; the plugin is free software and isn't sold.
 - **MIDI**: with **MIDI INPUT 1, 2 or 3** (bottom of the screen, the default)
   MIDI channels 1, 2 and 3 play voices 1, 2 and 3. The plugin starts in
   jam mode (ESC, the middle mouse button and NUMPAD . switch to edit mode and
-  back; the DAW's own record button doesn't change it). Pressing the
-  **sustain pedal (CC 64)** enters a note off (`---`) on the channel's
-  tracks, as CTRL+SHIFT+RETURN does: on the row playing while recording,
-  else at the cursor; its notes are let go. In edit mode the notes are recorded into
+  back; the DAW's own record button doesn't change it). Letting the
+  **sustain pedal (CC 64)** go (127 to 0) enters a note off (`---`) on the
+  channel's tracks, as CTRL+SHIFT+RETURN does: on the row playing while
+  recording, else at the cursor; its notes are let go. Pressing it does
+  nothing. In edit mode the notes are recorded into
   the patterns at the rows playing while the DAW plays (note-offs as `---`;
   one playback pass is one undo step), so three MIDI tracks on channels 1-3
   record three voices at once; with the song stopped they are entered at the

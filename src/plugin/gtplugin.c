@@ -856,8 +856,8 @@ static void applystate(const unsigned char *data, int size)
     if (stepsize < 1) stepsize = 4;
     resorestored();
     // recordmode isn't taken from the project: the plugin always starts in
-    // jam mode (the sustain pedal, the middle mouse button or NUMPAD .
-    // switch to edit mode)
+    // jam mode (ESC, the middle mouse button or NUMPAD . switch to edit
+    // mode)
     SETINT("followmode", followmode);
     SETINT("midichord", midichord);
     // MIDI INPUT 1-3 / MIDI CURSOR (see midiinputsel). Projects from before it

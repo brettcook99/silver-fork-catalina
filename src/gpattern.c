@@ -352,7 +352,7 @@ static void midipolynote(int note)
   if (!midinoteplayed) playtestnote(note, midinoteinstr(), c);
 }
 
-// The sustain pedal (MIDI CC 64) pressed: a keyoff (---) on the tracks the
+// The sustain pedal (MIDI CC 64) let go: a keyoff (---) on the tracks the
 // pedal's MIDI channel plays, as its notes go there (MIDI CURSOR: the
 // cursor's track, or from it on 2-3 PATTERNS; MIDI INPUT 1-3: the channel's
 // tracks). While recording (following the playback) on the row playing,
@@ -764,7 +764,7 @@ void patterncommands(void)
     if ((rawkey == KEY_DEL) && (!editorInfo.epcolumn)) newnote = REST;
     if ((rawkey == 0x14) && (!editorInfo.epcolumn)) newnote = KEYOFF;
     // CTRL+SHIFT+RETURN (CMD+SHIFT+RETURN too on macOS) and the sustain
-    // pedal (MIDI CC 64 pressed) enter a keyoff, in any column like a MIDI
+    // pedal (MIDI CC 64 let go) enter a keyoff, in any column like a MIDI
     // note. CAPSLOCK enters one too
     if (midikeyoff) pedalkeyoff();
     else if ((rawkey == KEY_ENTER) && (shiftonlypressed) && ((ctrlpressed) || (metapressed)) && (!altpressed))

@@ -6,7 +6,8 @@
 // a queue, which the editor reads once per frame. So are the note on / off
 // messages of the MIDI controller device chosen there (the transport
 // buttons), as MIDI_TRANSPORT: they play nothing (its knobs work as the
-// input device's). The sustain pedal (CC 64) holds note offs. Notes are played at once as they are queued, by the
+// input device's). The sustain pedal (CC 64) is a control change too (the
+// editor enters a note off when it is let go). Notes are played at once as they are queued, by the
 // editor's note hook (midi_setnotehook()): waiting for the editor's next
 // frame made them up to a frame late, unevenly.
 // The MIDI system calls us from its own thread, so the queue (and the
@@ -108,7 +109,7 @@ int midi_eventassign(void)
 
 // A message of the input device (or the test hooks): notes and knobs (the
 // sustain pedal, CC 64, is a knob here: the editor enters a note off when it
-// is pressed, see input_nextmidi())
+// is let go, see input_nextmidi())
 void midi_inputmessage(int status, int data1, int data2)
 {
   int channel = status & 0x0f;
