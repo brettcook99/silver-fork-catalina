@@ -421,12 +421,12 @@ BACKQUOTE   Select channel
 SPACE       Play from cursor position / stop
 RETURN      Go to the start of the song (stops the playback), as in a DAW
 CTRL+SHIFT+RET. or CAPSLOCK Insert keyoff, in any column (CMD+SHIFT+RETURN
-            too on macOS). Pressing the sustain pedal (MIDI CC 64 = 127)
-            enters one too, on the tracks its MIDI channel's notes go to (the
-            cursor's with MIDI CURSOR): at the cursor (which moves on) or,
-            while recording, on the row playing; their notes are let go.
-            Letting it go (0) does nothing. It doesn't hold notes and doesn't
-            switch edit / jam mode
+            too on macOS). Letting the sustain pedal go (MIDI CC 64 from 127
+            to 0) enters one too, on the tracks its MIDI channel's notes go
+            to (the cursor's with MIDI CURSOR): at the cursor (which moves
+            on) or, while recording, on the row playing; their notes are let
+            go. Pressing it (127) does nothing. It doesn't hold notes and
+            doesn't switch edit / jam mode
 SHIFT+RET.  Insert keyon (on the note)
             Enter table (when cursor is over a table-utilizing command)
             Enter instrument (when cursor is over a nonzero instrument number)

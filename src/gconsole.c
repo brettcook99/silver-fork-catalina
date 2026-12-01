@@ -36,11 +36,12 @@ int metapressed = 0;
 int cursorflashdelay = 0;
 int midinoteon = 0;
 int midinoteoff = 0;
-// The sustain pedal (MIDI CC 64) was pressed: a note off (---) in the
+// The sustain pedal (MIDI CC 64) was let go: a note off (---) in the
 // pattern editor, as CTRL+SHIFT+RETURN enters
 int midikeyoff = 0;
-// Whether each MIDI channel's pedal is down (only pressing it counts: a
-// pedal may send many values while it is down, and a DAW sends 0 at stop)
+// Whether each MIDI channel's pedal is down (only letting it go after it was
+// down counts: a pedal may send many values while it is down, and a DAW
+// sends 0 at stop whether it was down or not)
 static unsigned char midipedal[16];
 unsigned midinotetime = 0;
 // Where the note hook (goattrk2.c midinotehook()) sent the note, and whether
@@ -401,18 +402,18 @@ int input_nextmidi(void)
     // cutoff and resonance as in the SID designer; the others are dropped
     if (event == MIDI_CONTROL)
     {
-      // CC 64 (the sustain pedal): pressing it (127) enters a note off
-      // (---) in the pattern editor, as CTRL+SHIFT+RETURN does: at the
-      // cursor (which moves on) or, while recording, on the row playing.
-      // Letting it go (0) does nothing
+      // CC 64 (the sustain pedal): pressing it (127) does nothing; letting
+      // it go (127 -> 0) enters a note off (---) in the pattern editor, as
+      // CTRL+SHIFT+RETURN does: at the cursor (which moves on) or, while
+      // recording, on the row playing
       if (midinote == 64)
       {
         int ch = midi_eventchannel() & 0xf;
         int down = midi_eventvalue() >= 64;
-        int pressed = (down) && (!midipedal[ch]);
+        int released = (!down) && (midipedal[ch]);
 
         midipedal[ch] = down;
-        if ((pressed) && (!gui_designeractive()))
+        if ((released) && (!gui_designeractive()))
         {
           midikeyoff = 1;
           midinotetime = midi_eventtime();

@@ -98,7 +98,7 @@ extern int textscreenmousex, textscreenmousey;
 
 extern int key, rawkey, shiftpressed, ctrlpressed, altpressed, metapressed, shiftonlypressed, cursorflashdelay;
 extern int midinoteon, midinoteoff;
-// The sustain pedal (MIDI CC 64) was pressed: a note off (---) in the
+// The sustain pedal (MIDI CC 64) was let go: a note off (---) in the
 // pattern editor
 extern int midikeyoff;
 // When the MIDI note event arrived (milliseconds, SDL_GetTicks())

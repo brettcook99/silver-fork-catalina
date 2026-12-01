@@ -73,7 +73,7 @@ void onlinehelp(int standalone,int context)
     "NUMPAD 0 Play from cursor / stop",
     "NUMPAD . Switch edit / jam mode",
     "MIDDLE MOUSE BUTTON Edit / jam mode",
-    "SUSTAIN PEDAL (CC 64) pressed: keyoff",
+    "SUSTAIN PEDAL (CC 64) let go: keyoff",
     "  (---) as CTRL+SHIFT+RETURN enters",
     "ALT/OPTION+NUMPAD 1-3 MIDI INPUT's",
     "  1-3 PATTERNS",
