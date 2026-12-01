@@ -46,6 +46,9 @@ unsigned midinotetime = 0;
 // Where the note hook (goattrk2.c midinotehook()) sent the note, and whether
 // it has played it already (MIDIASSIGN_...)
 int midinoteassign = 0;
+// The MIDI channel (0-15) of the note in midinoteon / midinoteoff (or of the
+// sustain pedal in midikeyoff)
+int midinotechannel = 0;
 int menucommand = 0;
 int mouseb = 0;
 int prevmouseb = 0;
@@ -432,6 +435,7 @@ int input_nextmidi(void)
   if (event == MIDI_NOTEON) midinoteon = note;
   else midinoteoff = note;
   midinotetime = midi_eventtime();
+  midinotechannel = midi_eventchannel();
   midinoteassign = midi_eventassign();
   return 1;
 }

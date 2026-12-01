@@ -43,6 +43,7 @@ static unsigned midilasttime = 0;
 static int midilastassign = 0;
 static int (*midi_notehook)(int type, int channel, int note, unsigned time) = NULL;
 static int midilastvalue = 0;
+static int midilastchannel = 0;
 static volatile unsigned midiqueuewrite = 0;
 static volatile unsigned midiqueueread = 0;
 static volatile int midiqueuelock = 0;
@@ -63,7 +64,7 @@ static void midi_pushevent(int type, int channel, int data1, int data2)
   next = (midiqueuewrite + 1) % MIDI_QUEUESIZE;
   if (next != midiqueueread)
   {
-    midiqueue[midiqueuewrite] = (type << 16) | ((data1 & 0x7f) << 8) | (data2 & 0x7f);
+    midiqueue[midiqueuewrite] = (type << 20) | ((channel & 0xf) << 16) | ((data1 & 0x7f) << 8) | (data2 & 0x7f);
     midiqueuetime[midiqueuewrite] = time;
     midiqueueassign[midiqueuewrite] = assign;
     __sync_synchronize();
@@ -155,7 +156,13 @@ int midi_getevent(int *note)
 
   *note = (event >> 8) & 0x7f;
   midilastvalue = event & 0x7f;
-  return event >> 16;
+  midilastchannel = (event >> 16) & 0xf;
+  return event >> 20;
+}
+
+int midi_eventchannel(void)
+{
+  return midilastchannel;
 }
 
 unsigned midi_eventtime(void)
@@ -519,6 +526,11 @@ void midi_checkdevices(void)
 int midi_getevent(int *note)
 {
   (void)note;
+  return 0;
+}
+
+int midi_eventchannel(void)
+{
   return 0;
 }
 

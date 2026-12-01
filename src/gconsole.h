@@ -105,6 +105,7 @@ extern int midikeyoff;
 extern unsigned midinotetime;
 // What the note hook made of the MIDI note (see goattrk2.c midinotehook())
 extern int midinoteassign;
+extern int midinotechannel;
 extern int menucommand;
 extern int mouseb, prevmouseb;
 extern int mousewheel;

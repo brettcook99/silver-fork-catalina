@@ -41,6 +41,8 @@ int midi_eventvalue(void);
 // When the event midi_getevent() returned last arrived, in milliseconds
 // (SDL_GetTicks())
 unsigned midi_eventtime(void);
+// The MIDI channel (0-15) of the event midi_getevent() returned last
+int midi_eventchannel(void);
 
 // A function that handles each note on / off as it is queued, in the thread
 // that queues it (the MIDI input's), so that
