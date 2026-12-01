@@ -372,6 +372,11 @@ void midi_setdevices(void)
   else if (midiinput) midi_init();
 }
 
+// (CoreMIDI tells when devices come and go: midi_coremidinotify())
+void midi_checkdevices(void)
+{
+}
+
 #else
 
 //
@@ -465,6 +470,26 @@ void midi_setdevices(void)
   if (midiinput) midi_init();
 }
 
+// WinMM doesn't tell when a device is plugged in or removed: every 2 seconds
+// the number of devices is looked at, and when it changes the devices
+// chosen are opened again (a device chosen in Preferences that wasn't there
+// when the program started works when it comes)
+void midi_checkdevices(void)
+{
+  static unsigned next = 0;
+  static UINT count = (UINT)-1;
+  unsigned now = SDL_GetTicks();
+  UINT n;
+
+  if ((int)(now - next) < 0) return;
+  next = now + 2000;
+  n = midiInGetNumDevs();
+  if (count == (UINT)-1) count = n;
+  if (n == count) return;
+  count = n;
+  if (midiinput) midi_setdevices();
+}
+
 #endif
 
 #else
@@ -497,6 +522,10 @@ int midi_listdevices(char (*names)[MIDI_DEVICENAMELEN], int max)
 }
 
 void midi_setdevices(void)
+{
+}
+
+void midi_checkdevices(void)
 {
 }
 
