@@ -1071,9 +1071,23 @@ static void preferencesdialog(void)
     ImGui::Spacing();
     ImGui::TextUnformatted("MIDI");
     ImGui::Spacing();
-    ImGui::SetNextItemWidth(w);
-    if (ImGui::BeginCombo("MIDI input device", midi_inputdevice[0] ? midi_inputdevice : "All devices"))
+    // A device chosen before stays chosen while it isn't there (not
+    // plugged in, switched off): it is used when it comes
+    char inputshown[MIDI_DEVICENAMELEN + 32], controllershown[MIDI_DEVICENAMELEN + 32];
+    bool inputthere = false, controllerthere = false;
+    for (c = 0; c < nmididevices; c++)
     {
+      if (!strcmp(midi_inputdevice, mididevices[c])) inputthere = true;
+      if (!strcmp(midi_controllerdevice, mididevices[c])) controllerthere = true;
+    }
+    snprintf(inputshown, sizeof inputshown, "%s%s", midi_inputdevice[0] ? midi_inputdevice : "All devices",
+      ((midi_inputdevice[0]) && (!inputthere)) ? " (not connected)" : "");
+    snprintf(controllershown, sizeof controllershown, "%s%s", midi_controllerdevice[0] ? midi_controllerdevice : "None",
+      ((midi_controllerdevice[0]) && (!controllerthere)) ? " (not connected)" : "");
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::BeginCombo("MIDI input device", inputshown))
+    {
+      if ((midi_inputdevice[0]) && (!inputthere)) ImGui::Selectable(inputshown, true);
       if (ImGui::Selectable("All devices", !midi_inputdevice[0]))
       {
         midi_inputdevice[0] = 0;
@@ -1092,8 +1106,9 @@ static void preferencesdialog(void)
       ImGui::EndCombo();
     }
     ImGui::SetNextItemWidth(w);
-    if (ImGui::BeginCombo("MIDI controller device", midi_controllerdevice[0] ? midi_controllerdevice : "None"))
+    if (ImGui::BeginCombo("MIDI controller device", controllershown))
     {
+      if ((midi_controllerdevice[0]) && (!controllerthere)) ImGui::Selectable(controllershown, true);
       if (ImGui::Selectable("None", !midi_controllerdevice[0]))
       {
         midi_controllerdevice[0] = 0;
@@ -1111,7 +1126,11 @@ static void preferencesdialog(void)
       }
       ImGui::EndCombo();
     }
-    if (midichanged) midi_setdevices();
+    if (midichanged)
+    {
+      midi_setdevices();
+      savemididevices();
+    }
     ImGui::Spacing();
     body("The input device (a keyboard) plays and enters notes, and its knobs work. The controller device's knobs "
       "work too (CC 60 chooses the instrument...); its buttons are the transport and play no notes: PLAY (A#5) plays the song, CYCLE (D5) the pattern, STOP (A5) stops, "

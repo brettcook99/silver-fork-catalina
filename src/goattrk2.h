@@ -173,6 +173,9 @@ void toggle_interpolation_mode(void);
 void prevmultiplier(void);
 void nextmultiplier(void);
 void multipliersync(void);
+// Writes the MIDI devices chosen in Preferences to their own file at once
+// (standalone program)
+void savemididevices(void);
 int songreso(void);
 // The classic online help screen (ghelp.c), used by the retro interface
 void onlinehelp(int standalone, int context);

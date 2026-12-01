@@ -230,6 +230,8 @@ static int isfolder(const char *path)
 	return (st.st_mode & S_IFDIR) != 0;
 }
 
+static void loadmididevices(void);
+
 int main(int argc, char **argv)
 {
 	char filename[MAX_PATHNAME];
@@ -647,6 +649,8 @@ int main(int argc, char **argv)
 
 	// MIDI notes are played as they come (see midinotehook())
 	midi_setnotehook(midinotehook);
+	// The MIDI devices chosen last (their own file, see savemididevices())
+	loadmididevices();
 	// Open MIDI input devices
 	if (midiinput)
 		midi_init();
@@ -817,6 +821,7 @@ int main(int argc, char **argv)
 		fprintf(configfile, ";MIDI controller device: its buttons are the transport (0 = none)\n%s\n\n", midi_controllerdevice[0] ? midi_controllerdevice : "0");
 		fclose(configfile);
 	}
+	savemididevices();
 
 	// Exit
 	return EXIT_SUCCESS;
@@ -951,6 +956,9 @@ static void retromainloop(void)
 		{
 			resosync();
 			multipliersync();
+#ifndef GT_PLUGIN
+			midi_checkdevices();
+#endif
 			followplayback();
 			recordpasscheck();
 			displayupdate();
@@ -1082,6 +1090,70 @@ void converthex()
 		}
 	}
 }
+
+#ifndef GT_PLUGIN
+// The MIDI devices chosen in Preferences also have a file of their own,
+// goattrk2-midi.cfg next to goattrk2.cfg, written at once when they are
+// chosen (and at exit) and read after goattrk2.cfg, by the standalone
+// program only. goattrk2.cfg is written only at exit, and on macOS the plugin
+// shares it: a plugin (or another copy of the program) quitting later wrote
+// back what it had read before the devices were chosen, and a crash lost
+// them. A device that isn't there when the program starts stays chosen and is
+// used when it is plugged in
+static void mididevicesfile(char *filename)
+{
+#ifdef __WIN32__
+	char *dot;
+
+	GetModuleFileName(NULL, filename, MAX_PATHNAME - 16);
+	dot = strrchr(filename, '.');
+	if ((dot) && (!strchr(dot, '\\'))) *dot = 0;
+	strcat(filename, "-midi.cfg");
+#elif __amigaos__
+	strcpy(filename, "PROGDIR:goattrk2-midi.cfg");
+#else
+	strcpy(filename, getenv("HOME"));
+	strcat(filename, "/.goattrk");
+	mkdir(filename, S_IRUSR | S_IWUSR | S_IXUSR);
+	strcat(filename, "/goattrk2-midi.cfg");
+#endif
+}
+
+void savemididevices(void)
+{
+	char filename[MAX_PATHNAME];
+	FILE *handle;
+
+	mididevicesfile(filename);
+	handle = fopen(filename, "wt");
+	if (!handle) return;
+	fprintf(handle, ";MIDI input device: notes and knobs (0 = every device)\n%s\n\n", midi_inputdevice[0] ? midi_inputdevice : "0");
+	fprintf(handle, ";MIDI controller device: its buttons are the transport (0 = none)\n%s\n", midi_controllerdevice[0] ? midi_controllerdevice : "0");
+	fclose(handle);
+}
+
+static void loadmididevices(void)
+{
+	char filename[MAX_PATHNAME];
+	char input[MAX_PATHNAME], controller[MAX_PATHNAME];
+	FILE *handle;
+
+	mididevicesfile(filename);
+	handle = fopen(filename, "rt");
+	if (!handle) return;
+	input[0] = controller[0] = 0;
+	getpathparam(handle, input);
+	getpathparam(handle, controller);
+	fclose(handle);
+	if (!input[0]) return;
+	snprintf(midi_inputdevice, MIDI_DEVICENAMELEN, "%s", strcmp(input, "0") ? input : "");
+	snprintf(midi_controllerdevice, MIDI_DEVICENAMELEN, "%s", ((controller[0]) && (strcmp(controller, "0"))) ? controller : "");
+}
+#else
+void savemididevices(void)
+{
+}
+#endif
 
 void do_sound_init() {
 	sound_init(b, mr, writer, hardsid, editorInfo.sidmodel, editorInfo.ntsc, editorInfo.multiplier, catweasel, interpolate, customclockrate);

@@ -64,6 +64,9 @@ int midi_relativesteps(int value);
 // A message of the MIDI input device (status byte, two data bytes): notes
 // and knobs (standalone program)
 void midi_inputmessage(int status, int data1, int data2);
+// Called every frame: opens the devices chosen again when devices are
+// plugged in or removed (Windows; CoreMIDI tells by itself)
+void midi_checkdevices(void);
 
 #ifndef GMIDI_C
 extern unsigned midiinput;

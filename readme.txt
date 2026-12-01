@@ -623,8 +623,14 @@ buttons UP (C6, 96), DOWN (C#6, 97), LEFT (D6, 98) and RIGHT (D#6, 99) are
 the arrow keys; in the SID Designer LEFT and RIGHT go to the tab before /
 after (BROWSER, EMU, FILTER...), and on the BROWSER tab UP and DOWN try the
 instrument before / after. A cursor button held down repeats like a key. The
-choices are saved in goattrk2.cfg (by the devices' names) and take effect at
-once; only the devices chosen are opened.
+choices take effect at once; only the devices chosen are opened. They are
+remembered by the devices' names, also when a device isn't there when the
+program starts (Preferences shows it "(not connected)"): it is used as soon
+as it is plugged in or switched on. Besides goattrk2.cfg they are kept in a
+file of their own, goattrk2-midi.cfg next to it, written the moment they are
+chosen and read last, so that a plugin sharing goattrk2.cfg (macOS) or a
+program that quits later or crashes doesn't take them back to All devices /
+None.
 
 MIDI files: File > Import MIDI File asks what goes where:
 - All: MIDI channel 1 to track 1, 2 to track 2 and 3 to track 3
