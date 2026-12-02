@@ -388,6 +388,11 @@ int main(int argc, char **argv)
 		// new, shorter one (a length set by hand stays)
 		if ((b == OLDDEFAULTBUF) || (b == PREVDEFAULTBUF)) b = DEFAULTBUF;
 	}
+	// The song at the start is a new song: PAL, 125 BPM, speed X1, not the
+	// clock and multiplier of the config file (-N / -P still choose; a song
+	// opened or a plugin state restored brings its own)
+	editorInfo.ntsc = 0;
+	editorInfo.multiplier = 1;
 
 	// Init pathnames. The file dialogs start in the folders used last time
 	initpaths();
@@ -1778,23 +1783,6 @@ static void resomark(int k)
 	clearinstr(RESOINSTR);
 	in->ad = (t < RESOLOWEST) ? RESOLOWEST : t;
 	strcpy(in->name, resoname(k));
-}
-
-// A new song with RESO k: as resomark(), and if the default tempo can't be
-// divided by k into rows of 3 frames or more, the speed multiplier goes up
-// until it can (X16 at 1x: 8x, 3 frames a row), so the song starts at the
-// usual 125 BPM (PAL)
-static void resonewsong(int k)
-{
-	int m = editorInfo.multiplier ? editorInfo.multiplier : 1;
-
-	while ((m < 16) && (((6 * m) % k) || (6 * m / k < RESOLOWEST))) m++;
-	if ((!((6 * m) % k)) && (6 * m / k >= RESOLOWEST) && (m != (int)editorInfo.multiplier))
-	{
-		editorInfo.multiplier = m;
-		multipliersync();
-	}
-	resomark(k);
 }
 
 // The speed multiplier in half steps (0 = 25 Hz)
@@ -3300,14 +3288,23 @@ static void startplay(int mode)
 	followsuspended = 0;
 }
 
-// Clears everything for a new song
+// Clears everything for a new song. It starts at PAL, 125 BPM (6 frames a
+// row), speed X1 and RESO OFF, whatever the song before had
 static void newsong(void)
 {
 	int c;
+	int ntsc = editorInfo.ntsc;
 
 	stopsong();
+	if (resomode > 1) resoapply(1);
+	editorInfo.ntsc = 0;
+	editorInfo.multiplier = 1;
+	if (ntsc) do_sound_init();
+	else multipliersync();
 	clearsong(1, 1, 1, 1, 1);
-	if (resomode > 1) resonewsong(resomode);
+#ifdef GT_PLUGIN
+	gtsync_requestresync();
+#endif
 	for (c = 0; c < MAX_CHN; c++)
 	{
 		editorUndoInfo.editorInfo[c].epnum = c;
@@ -3328,7 +3325,7 @@ static void newsong(void)
 	loadedsongfilename[0] = 0;
 	songfilename[0] = 0;
 	gui_marksongsaved();
-	gui_message("New song");
+	gui_message("New song: PAL, 125 BPM, X1");
 }
 
 // The "+" after POS in the orderlist's title (retro screen): one more
