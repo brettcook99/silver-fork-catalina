@@ -200,6 +200,9 @@ void onlinehelp(int standalone,int context)
     "SHIFT+R Insert repeat command",
     "SHIFT+X,C,V Cut,copy,paste orderlist",
     "SHIFT+1,2,3 Swap orderlist with chn.",
+    "Click + after POS: adds a row",
+    "  of new patterns at the end",
+    "  (00 01 02 -> 03 04 05)",
     NULL
   };
 

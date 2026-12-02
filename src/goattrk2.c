@@ -3331,6 +3331,83 @@ static void newsong(void)
 	gui_message("New song");
 }
 
+// The "+" after POS in the orderlist's title (retro screen): one more
+// orderlist row of the subtune shown, each channel getting a new empty
+// pattern at its end. The numbers follow the highest pattern used (in an
+// orderlist or holding anything): 00 01 02 -> 03 04 05. One undo step
+void orderlistaddrow(void)
+{
+	int s = editorInfo.esnum;
+	int high = -1, c, d, e, p;
+	GTUNDO_OBJECT *undo;
+
+	countpatternlengths();
+	for (p = 0; p < MAX_PATT; p++)
+	{
+		if (!patternempty(p)) high = p;
+	}
+	for (d = 0; d < MAX_SONGS; d++)
+	{
+		for (c = 0; c < MAX_CHN; c++)
+		{
+			for (e = 0; e < songlen[d][c]; e++)
+			{
+				if ((songorder[d][c][e] < MAX_PATT) && (songorder[d][c][e] > high)) high = songorder[d][c][e];
+			}
+		}
+	}
+	if (high + MAX_CHN >= MAX_PATT)
+	{
+		gui_message("No new patterns: the last one, %02X, is used", MAX_PATT - 1);
+		return;
+	}
+	for (c = 0; c < MAX_CHN; c++)
+	{
+		if (songlen[s][c] >= MAX_SONGLEN)
+		{
+			gui_message("No new patterns: channel %d's orderlist is full", c + 1);
+			return;
+		}
+	}
+
+	undo = undoCreateEditorInfo();
+	updateUndoBuffer(UNDO_AREA_CHANNEL_EDITOR_INFO);
+	undoAreaSetCheckForChange(UNDO_AREA_CHANNEL_EDITOR_INFO, 0, UNDO_AREA_DIRTY_CHECK);
+	undoAreaSetCheckForChange(UNDO_AREA_ORDERLIST_LEN, 0, UNDO_AREA_DIRTY_CHECK);
+	undoAreaSetCheckForChange(UNDO_AREA_PATTERN_LEN, 0, UNDO_AREA_DIRTY_CHECK);
+	for (c = 0; c < MAX_CHN; c++)
+	{
+		unsigned char *ol = songorder[s][c];
+		int len = songlen[s][c];
+
+		p = high + 1 + c;
+		undoAreaSetCheckForChange(UNDO_AREA_ORDERLIST, c + s * MAX_CHN, UNDO_AREA_DIRTY_CHECK);
+		undoAreaSetCheckForChange(UNDO_AREA_PATTERN, p, UNDO_AREA_DIRTY_CHECK);
+		// New patterns get the rows of the song's RESO (64 at OFF)
+		clearpattern(p);
+		// The end mark and the restart position move one on (the player,
+		// maybe playing, doesn't read the orderlist half changed)
+		sound_lockplayer();
+		ol[len + 2] = ol[len + 1];
+		ol[len + 1] = LOOPSONG;
+		ol[len] = (unsigned char)p;
+		sound_unlockplayer();
+		// The editor shows the new patterns
+		editorUndoInfo.editorInfo[c].epnum = p;
+		editorUndoInfo.editorInfo[c].espos = len;
+		editorUndoInfo.editorInfo[c].esend = 0;
+	}
+	countpatternlengths();
+	editorInfo.eseditpos = songlen[s][editorInfo.eschn] - 1;
+	editorInfo.escolumn = 0;
+	editorInfo.eppos = 0;
+	editorInfo.epview = -VISIBLEPATTROWS / 2;
+	editorInfo.esmarkchn = -1;
+	editorInfo.epmarkchn = -1;
+	if (undoValidateUndoAreas(undo) == 0) undoFreeUndoObject(undo);
+	gui_message("Patterns %02X %02X %02X added to the orderlists", high + 1, high + 2, high + 3);
+}
+
 // Clears rows first-last of channel c's pattern (rests, no instruments or
 // commands) as one undo step. last < 0: the whole pattern
 static void clearpatternrows(int c, int first, int last)
