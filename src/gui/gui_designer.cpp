@@ -4,8 +4,8 @@
 // (gui_c64.h) in a frame like the C64's nameplate, laid out like the patch
 // page of Plogue's chipsynth C64: three oscillators (waveforms, sync / ring
 // / test, pulse width, envelope) and a filter, plus pages with step
-// sequencers for the wave, pulse and filter tables, one with the emulation
-// settings and an instrument browser. MIDI knobs set the envelope and the
+// sequencers for the wave, pulse and filter tables, SID instrument extraction
+// and an instrument browser. MIDI knobs set the envelope and the
 // filter.
 //
 // Each oscillator is a GoatTracker instrument, played on the SID voice with
@@ -65,15 +65,15 @@ namespace gui
 #define DIMCOLOR 0x5a4bb4             // Disabled things (DARKGREY)
 #define WARNCOLOR 0xff8a7a            // Lights, warnings (LIGHTRED)
 
-enum { PAGE_PATCH, PAGE_WAVE, PAGE_PULSE, PAGE_FILTER, PAGE_EMU, PAGE_BROWSER, NUM_PAGES };
-static const char *pagelabels[NUM_PAGES] = { " PATCH ", " WAVE ", " PULSE ", " FILTER ", " EMU ", " BROWSER " };
+enum { PAGE_PATCH, PAGE_WAVE, PAGE_PULSE, PAGE_FILTER, PAGE_SID, PAGE_BROWSER, NUM_PAGES };
+static const char *pagelabels[NUM_PAGES] = { " PATCH ", " WAVE ", " PULSE ", " FILTER ", " SID ", " BROWSER " };
 static const char *pagetips[NUM_PAGES] =
 {
   "THE THREE OSCILLATORS AND THE FILTER (TAB: NEXT PAGE)",
   "STEP SEQUENCER OF THE WAVETABLE: WAVEFORMS AND ARPEGGIO NOTES",
   "STEP SEQUENCER OF THE PULSETABLE: PULSE WIDTH SWEEPS",
   "STEP SEQUENCER OF THE FILTERTABLE: FILTER TYPE AND CUTOFF SWEEPS",
-  "SID CHIP, CLOCK, PLAYER SPEED, HARD RESTART AND THE SID REGISTERS",
+  "EXTRACT INSTRUMENTS FROM SID SONGS; CTRL+UP/DOWN SELECTS SONGS",
   "THE INSTRUMENTS IN A FOLDER: UP / DOWN TRIES ONE, ENTER OR DOUBLE-CLICK LOADS IT"
 };
 
@@ -90,7 +90,7 @@ enum
   ID_HEADER = 1, ID_TABS, ID_OSC1, ID_OSC2, ID_OSC3, ID_FILTER, ID_SEQHEAD,
   ID_STEP, ID_KIND, ID_BITS0, ID_BITS7 = ID_BITS0 + 7, ID_NOTE, ID_LANE, ID_FIX, ID_LOOP,
   ID_SEQBTN, ID_LISTNUM, ID_LISTKIND, ID_LISTA, ID_LISTB, ID_LISTC, ID_LISTD, ID_LISTE, ID_LISTF,
-  ID_LISTG, ID_LISTH, ID_SWEEP, ID_EMU, ID_BROWSER
+  ID_LISTG, ID_LISTH, ID_SWEEP, ID_SID, ID_BROWSER
 };
 
 static int page = PAGE_PATCH;
@@ -157,6 +157,8 @@ static char ccprefix[16] = "";
 static struct
 {
   bool active;
+  bool sid;
+  SIDINSTRUMENT siditem;
   int slot;                           // The instrument it is loaded into
   char path[MAX_PATHNAME];
   unsigned sum;                       // Checksum of the song with it loaded
@@ -165,6 +167,7 @@ static struct
   unsigned char rtable[MAX_TABLES][MAX_TABLELEN];
   unsigned char pattern[MAX_PATT][MAX_PATTROWS * 4 + 4];
 } pv;
+static bool installsid(const SIDINSTRUMENT *item, int slot);
 static void keeppreview(void);
 static void cancelpreview(void);
 
@@ -2061,113 +2064,6 @@ static void drawfilterpage(void)
 }
 
 /*
- * EMU page: chip and player settings, the SID registers
- */
-
-static void drawemupage(void)
-{
-  int v, n;
-  char text[64];
-  static const char *voicewaves[4] = { "TRI", "SAW", "PUL", "NOI" };
-
-  box(0, PAGE_Y, 40, 14, LIGHTBLUE, "EMULATION", WHITE);
-  print(2, PAGE_Y + 2, "SID CHIP", LIGHTBLUE);
-  if (button(WID(ID_EMU, 1), 16, PAGE_Y + 2, " 6581 ", !editorInfo.sidmodel, WHITE, "THE ORIGINAL SID (C64 BREADBIN): GRITTY FILTER"))
-    editorsetting(&editorInfo.sidmodel, 0, true);
-  if (button(WID(ID_EMU, 2), 23, PAGE_Y + 2, " 8580 ", editorInfo.sidmodel != 0, WHITE, "THE LATER SID (C64C): CLEAN FILTER, LOUDER COMBINED WAVEFORMS"))
-    editorsetting(&editorInfo.sidmodel, 1, true);
-
-  print(2, PAGE_Y + 4, "CLOCK", LIGHTBLUE);
-  if (button(WID(ID_EMU, 3), 16, PAGE_Y + 4, " PAL ", !editorInfo.ntsc, WHITE, "EUROPEAN C64: 50 FRAMES A SECOND"))
-    editorsetting(&editorInfo.ntsc, 0, true);
-  if (button(WID(ID_EMU, 4), 23, PAGE_Y + 4, " NTSC ", editorInfo.ntsc != 0, WHITE, "AMERICAN C64: 60 FRAMES A SECOND"))
-    editorsetting(&editorInfo.ntsc, 1, true);
-
-  print(2, PAGE_Y + 6, "PLAYER SPEED", LIGHTBLUE);
-  v = editorInfo.multiplier;
-  if (editorInfo.multiplier) snprintf(text, sizeof text, "%uX A FRAME", editorInfo.multiplier);
-  else snprintf(text, sizeof text, "25 HZ");
-  if (dragvalue(WID(ID_EMU, 5), 16, PAGE_Y + 6, 12, &v, 0, 16, 1, text, WHITE, "HOW MANY TIMES A FRAME THE PLAYER RUNS (DRAG OR WHEEL)"))
-    editorsetting(&editorInfo.multiplier, (unsigned)v, true);
-
-  print(2, PAGE_Y + 8, "HARD RESTART", LIGHTBLUE);
-  for (n = 0; n < 4; n++)
-  {
-    static const char *labels = "ADSR";
-    int shift = 12 - n * 4;
-    v = (editorInfo.adparam >> shift) & 15;
-    snprintf(text, sizeof text, "%c%X", labels[n], v);
-    if (dragvalue(WID(ID_EMU, 6 + n), 16 + n * 4, PAGE_Y + 8, 3, &v, 0, 15, 1, text, WHITE,
-      "THE ENVELOPE SET JUST BEFORE EACH NOTE (HARD RESTART). DRAG OR WHEEL"))
-      editorsetting(&editorInfo.adparam, (editorInfo.adparam & ~(15u << shift)) | ((unsigned)v << shift), false);
-  }
-
-  print(2, PAGE_Y + 10, "SOUND", LIGHTBLUE);
-  {
-    static const char *labels[3] = { " FAST ", " INTERP ", " FP " };
-    static const unsigned values[3] = { 0, 1, 3 };
-    static const char *tips[3] =
-    {
-      "RESID WITHOUT INTERPOLATION: LEAST CPU",
-      "RESID WITH INTERPOLATION: BETTER SOUND",
-      "RESID-FP: MODELS THE 6581'S FILTER DISTORTION"
-    };
-    int x = 16;
-    for (n = 0; n < 3; n++)
-    {
-      if (button(WID(ID_EMU, 10 + n), x, PAGE_Y + 10, labels[n], (interpolate & 3) == values[n], WHITE, tips[n]))
-      {
-        interpolate = values[n];
-        stopsong();
-        do_sound_init();
-      }
-      x += (int)strlen(labels[n]) + 1;
-    }
-  }
-
-  // The SID registers as a machine language monitor shows memory
-  box(40, PAGE_Y, 40, 14, LIGHTBLUE, "SID REGISTERS", WHITE);
-  for (n = 0; n < 4; n++)
-  {
-    int base = n * 7;
-    int count = (n < 3) ? 7 : 4;
-    int c, x;
-    x = printfmt(42, PAGE_Y + 2 + n * 2, LIGHTBLUE, ".:D4%02X", base);
-    for (c = 0; c < count; c++)
-    {
-      printfmt(x + 1, PAGE_Y + 2 + n * 2, WHITE, "%02X", sidreg[base + c]);
-      x += 3;
-    }
-    if (n < 3) printfmt(70, PAGE_Y + 2 + n * 2, GREY, "VOICE %d", n + 1);
-    else print(70, PAGE_Y + 2 + n * 2, "FILTER", GREY);
-  }
-  print(42, PAGE_Y + 11, "FREQ  PW   CTRL AD SR", GREY);
-
-  // The voices
-  box(0, PAGE_Y + 15, COLS, 11, LIGHTBLUE, "VOICES", WHITE);
-  for (n = 0; n < MAX_CHN; n++)
-  {
-    int y = PAGE_Y + 17 + n * 3;
-    unsigned char wave = sidreg[n * 7 + 4];
-    int b, x;
-    printfmt(2, y, WHITE, "VOICE %d", n + 1);
-    put(11, y, (wave & 1) ? SC_BALL : SC_CIRCLE, (wave & 1) ? LIGHTRED : GREY);
-    x = 13;
-    for (b = 0; b < 4; b++)
-    {
-      print(x, y, voicewaves[b], (wave & (0x10 << b)) ? YELLOW : DARKGREY);
-      x += 4;
-    }
-    if (chn[n].instr) printfmt(30, y, GREY, "INS %02X", chn[n].instr);
-    hbar(38, y, 40, chn[n].mute ? 0.0f : voicelevel[n], LIGHTGREEN, BLACK);
-  }
-
-  print(1, PAGE_Y + 27, usingrom() ? "CHARACTERS: FROM THE C64 ROM FILE" :
-    "CHARACTERS: BUILT IN. A C64 CHARACTER ROM NAMED CHARGEN IN THE", GREY);
-  if (!usingrom()) print(1, PAGE_Y + 28, "SETTINGS FOLDER IS USED INSTEAD (E.G. FROM VICE).", GREY);
-}
-
-/*
  * BROWSER page: the instruments (.ins files) and the folders in a folder.
  * Moving onto an instrument (UP / DOWN or a click) tries it: it is loaded
  * into the patch's instrument and a note plays. ENTER or a double-click
@@ -2177,7 +2073,7 @@ static void drawemupage(void)
 #define BR_MAXENTRIES 4000
 #define BR_LISTY (PAGE_Y + 5)               // First row of the list
 #define BR_ROWS (PAGE_Y + PAGE_H - 1 - BR_LISTY)
-#define BR_W 58                             // Width of the list's box
+#define BR_W 22                             // Width of the folder pane
 #define PREVIEWMS 700                       // How long the tried note is held
 
 #if defined(_WIN32)
@@ -2198,6 +2094,11 @@ struct BrowserEntry
 static BrowserEntry *brentries = NULL;
 static int brcount = 0;
 static int brfiles = 0;
+static BrowserEntry *brfolders = NULL;
+static int brfoldercount = 0, brfoldersel = 0, brfolderscroll = 0;
+static int brfoldermove = 0;
+static char brroot[MAX_PATHNAME];
+static char brfolderpath[MAX_PATHNAME];
 static char brscanned[MAX_PATHNAME];        // The folder listed ("" = none yet)
 static bool brrescan = false;
 static bool brfailed = false;               // The folder could not be read
@@ -2271,9 +2172,8 @@ static void scanfolder(void)
 {
   DIR *d;
   struct dirent *de;
-  int i;
 
-  snprintf(brscanned, sizeof brscanned, "%s", browserfolder);
+  snprintf(brscanned, sizeof brscanned, "%s", brfolderpath);
   brcount = brfiles = 0;
   brsel = -1;
   brscroll = 0;
@@ -2281,7 +2181,7 @@ static void scanfolder(void)
   brfailed = true;
   if (!brentries) brentries = (BrowserEntry *)malloc(sizeof(BrowserEntry) * BR_MAXENTRIES);
   if (!brentries) return;
-  d = opendir(browserfolder);
+  d = opendir(brfolderpath);
   if (!d) return;
   brfailed = false;
   while (((de = readdir(d)) != NULL) && (brcount < BR_MAXENTRIES))
@@ -2291,11 +2191,11 @@ static void scanfolder(void)
     BrowserEntry *e = &brentries[brcount];
 
     if (de->d_name[0] == '.') continue;
-    joinpath(full, sizeof full, browserfolder, de->d_name);
+    joinpath(full, sizeof full, brfolderpath, de->d_name);
     if (stat(full, &st)) continue;
     memset(e, 0, sizeof *e);
     snprintf(e->name, sizeof e->name, "%s", de->d_name);
-    if (st.st_mode & S_IFDIR) e->dir = true;
+    if (st.st_mode & S_IFDIR) continue;
     else if (hasext(de->d_name, ".ins"))
     {
       readheader(full, e);
@@ -2306,16 +2206,55 @@ static void scanfolder(void)
   }
   closedir(d);
   qsort(brentries, brcount, sizeof(BrowserEntry), entrycmp);
-  // After going to the parent folder: the folder come from
-  for (i = 0; (brselect[0]) && (i < brcount); i++)
+}
+
+static void selectfolder(int i)
+{
+  if (!brfoldercount) return;
+  cancelpreview();
+  brfoldersel = clampint(i, 0, brfoldercount - 1);
+  if (brfoldersel < brfolderscroll) brfolderscroll = brfoldersel;
+  if (brfoldersel >= brfolderscroll + BR_ROWS) brfolderscroll = brfoldersel - BR_ROWS + 1;
+  if (!brfoldersel) snprintf(brfolderpath, sizeof brfolderpath, "%s", browserfolder);
+  else joinpath(brfolderpath, sizeof brfolderpath, browserfolder, brfolders[brfoldersel].name);
+  brrescan = true;
+}
+
+static void scanbrowserfolders(void)
+{
+  DIR *d;
+  struct dirent *de;
+  snprintf(brroot, sizeof brroot, "%s", browserfolder);
+  if (!brfolders) brfolders = (BrowserEntry *)calloc(BR_MAXENTRIES, sizeof(BrowserEntry));
+  brfoldercount = 0;
+  if (!brfolders) return;
+  memset(&brfolders[0], 0, sizeof brfolders[0]);
+  snprintf(brfolders[0].name, sizeof brfolders[0].name, "- THIS FOLDER -");
+  brfoldercount = 1;
+  d = opendir(browserfolder);
+  if (d)
   {
-    if (!strcmp(brentries[i].name, brselect))
+    while ((de = readdir(d)) != NULL && brfoldercount < BR_MAXENTRIES)
     {
-      brsel = i;
-      brscroll = i - BR_ROWS / 2;
+      char full[MAX_PATHNAME * 2];
+      struct stat st;
+      if (de->d_name[0] == '.') continue;
+      joinpath(full, sizeof full, browserfolder, de->d_name);
+      if (strlen(full) >= MAX_PATHNAME || stat(full, &st) || !(st.st_mode & S_IFDIR)) continue;
+      BrowserEntry *e = &brfolders[brfoldercount++];
+      memset(e, 0, sizeof *e);
+      e->dir = true;
+      snprintf(e->name, sizeof e->name, "%s", de->d_name);
     }
+    closedir(d);
   }
+  qsort(brfolders + 1, brfoldercount - 1, sizeof(BrowserEntry), entrycmp);
+  int selected = 0;
+  for (int i = 1; brselect[0] && i < brfoldercount; i++)
+    if (!strcmp(brselect, brfolders[i].name)) selected = i;
   brselect[0] = 0;
+  brfolderscroll = 0;
+  selectfolder(selected);
 }
 
 static void setfolder(const char *path)
@@ -2398,7 +2337,8 @@ static void keeppreview(void)
   for (c = 0; c < MAX_INSTR; c++) undoinstrument(c);
   for (c = 0; c < MAX_TABLES; c++) undotable(c);
   for (c = 0; c < MAX_PATT; c++) undopattern(c);
-  loadinto(path, pv.slot);
+  if (pv.sid) installsid(&pv.siditem, pv.slot);
+  else loadinto(path, pv.slot);
   undoend();
 }
 
@@ -2431,6 +2371,7 @@ static void previewfile(const char *path)
   memcpy(pv.rtable, rtable, sizeof rtable);
   memcpy(pv.pattern, pattern, sizeof pattern);
   pv.slot = slot;
+  pv.sid = false;
   snprintf(pv.path, sizeof pv.path, "%s", path);
   loadinto(path, slot);
   pv.sum = songsum();
@@ -2467,7 +2408,7 @@ static void openentry(int i, bool load)
 
   if ((i < 0) || (i >= brcount)) return;
   e = &brentries[i];
-  joinpath(full, sizeof full, browserfolder, e->name);
+  joinpath(full, sizeof full, brfolderpath, e->name);
   if (e->dir)
   {
     if (load) setfolder(full);
@@ -2493,19 +2434,42 @@ static void selectentry(int i)
   if (!brentries[brsel].dir) openentry(brsel, false);
 }
 
+// Both browsers share the folder footer and independent list scrollbars.
+static void folderfooter(const char *path)
+{
+  char text[MAX_PATHNAME + 8];
+  const int room = COLS - 8;
+  const char *p = path;
+  if ((int)strlen(p) > room) snprintf(text, sizeof text, "...%s", p + strlen(p) - room + 3);
+  else snprintf(text, sizeof text, "%s", p);
+  for (int i = 0; text[i]; i++) if (text[i] == '\\') text[i] = '/';
+  print(0, HINT_Y, "FOLDER", LIGHTBLUE);
+  print(7, HINT_Y, text, WHITE);
+}
+
+static void listscroll(int x, int count, int *scroll, int rows = BR_ROWS)
+{
+  *scroll = clampint(*scroll, 0, count > rows ? count - rows : 0);
+  if (count <= rows) return;
+  int top = *scroll * rows / count;
+  int len = rows * rows / count;
+  if (len < 1) len = 1;
+  if (top + len > rows) top = rows - len;
+  fill(x, BR_LISTY, 1, rows, SC_SPACE, DARKGREY, DARKGREY);
+  fill(x, BR_LISTY + top, 1, len, SC_SPACE, LIGHTBLUE, LIGHTBLUE);
+  if (over((float)x, (float)BR_LISTY, 1.0f, (float)rows) && in.clicked)
+    *scroll += in.y < BR_LISTY + top ? -rows : in.y >= BR_LISTY + top + len ? rows : 0;
+}
+
 static void drawbrowserpage(void)
 {
-  ImGuiIO &io = ImGui::GetIO();
-  const int x1 = BR_W - 2;                  // Last column inside the box
-  int i, r, y;
   char text[MAX_PATHNAME + 8];
-
-  // The folder: the one used last, else the instrument dialogs' folder
   if (!browserfolder[0]) setfolder(gt_folder(FOLDER_INSTR));
-  if ((!browserfolder[0]) && (getcwd(text, sizeof text))) setfolder(text);
-  if ((brrescan) || (strcmp(brscanned, browserfolder))) scanfolder();
-
-  // Keys
+  if (!browserfolder[0] && getcwd(text, sizeof text)) setfolder(text);
+  if (strcmp(brroot, browserfolder)) scanbrowserfolders();
+  if (brfoldermove) selectfolder(brfoldersel + brfoldermove);
+  brfoldermove = 0;
+  if (brrescan || strcmp(brscanned, brfolderpath)) scanfolder();
   if (brjump) selectentry(brjump < 0 ? 0 : brcount - 1);
   else if (brmove) selectentry(brsel < 0 ? (brmove > 0 ? 0 : brcount - 1) : brsel + brmove);
   brjump = brmove = 0;
@@ -2513,160 +2477,326 @@ static void drawbrowserpage(void)
   if (brparent) parentfolder();
   brenter = brparent = false;
 
-  box(0, PAGE_Y, BR_W, PAGE_H, LIGHTBLUE, "INSTRUMENT BROWSER", WHITE);
-
-  // Folder line: the end of the path if it is long
-  print(2, PAGE_Y + 1, "FOLDER", LIGHTBLUE);
-  {
-    int room = x1 - 9 + 1;
-    const char *p = browserfolder;
-    if ((int)strlen(p) > room)
-    {
-      p += strlen(p) - (room - 3);
-      snprintf(text, sizeof text, "...%s", p);
-    }
-    else snprintf(text, sizeof text, "%s", p);
-    // The C64 has no backslash (it would show as a pound sign)
-    for (i = 0; text[i]; i++)
-    {
-      if (text[i] == '\\') text[i] = '/';
-    }
-    print(9, PAGE_Y + 1, text, WHITE);
-  }
-  if (button(WID(ID_BROWSER, 1), 2, PAGE_Y + 2, " SET FOLDER ", false, WHITE, "CHOOSE THE FOLDER TO LOOK IN"))
+  box(0, PAGE_Y, BR_W, PAGE_H, LIGHTBLUE, "FOLDER", WHITE);
+  box(BR_W, PAGE_Y, COLS - BR_W, PAGE_H, LIGHTBLUE, "INSTRUMENT BROWSER", WHITE);
+  if (button(WID(ID_BROWSER, 1), 1, PAGE_Y + 2, "SET FOLDER", false, LIGHTBLUE, "CHOOSE THE ROOT FOLDER"))
     cmd_post(GTCMD_BROWSEFOLDER);
-  if (button(WID(ID_BROWSER, 2), 15, PAGE_Y + 2, " PARENT ", false, WHITE, "THE FOLDER ABOVE THIS ONE (BACKSPACE)"))
+  if (button(WID(ID_BROWSER, 2), 12, PAGE_Y + 2, "PARENT", false, LIGHTBLUE, "THE FOLDER ABOVE (BACKSPACE)"))
     parentfolder();
-  if (button(WID(ID_BROWSER, 3), 24, PAGE_Y + 2, " REFRESH ", false, WHITE, "READ THE FOLDER AGAIN"))
-    brrescan = true;
-  snprintf(text, sizeof text, "%d INSTRUMENT%s", brfiles, brfiles == 1 ? "" : "S");
-  print(x1 - (int)strlen(text) + 1, PAGE_Y + 2, text, GREY);
-  print(2, BR_LISTY - 1, "NAME", GREY);
-  print(34, BR_LISTY - 1, "INSTRUMENT", GREY);
-  print(51, BR_LISTY - 1, "AD SR", GREY);
-
-  // The list
-  if (over(1.0f, (float)BR_LISTY, (float)(x1), (float)BR_ROWS) && (in.wheel != 0.0f))
-    brscroll -= (int)(in.wheel > 0.0f ? 3 : -3);
-  if (brscroll > brcount - BR_ROWS) brscroll = brcount - BR_ROWS;
-  if (brscroll < 0) brscroll = 0;
-  if (!brcount)
-    print(2, BR_LISTY + 1, brfailed ? "THE FOLDER CAN'T BE READ" : "NO INSTRUMENTS OR FOLDERS HERE", GREY);
-  for (r = 0; r < BR_ROWS; r++)
+  if (button(WID(ID_BROWSER, 3), BR_W + 2, PAGE_Y + 2, "REFRESH", false, LIGHTBLUE, "READ BOTH PANES AGAIN"))
   {
-    BrowserEntry *e;
-    bool hovered, sel;
-    int fg;
-    char name[MAX_FILENAME];
-    char full[MAX_PATHNAME * 2];
+    if (brfoldersel > 0) snprintf(brselect, sizeof brselect, "%s", brfolders[brfoldersel].name);
+    scanbrowserfolders();
+  }
+  snprintf(text, sizeof text, "%d INSTRUMENT%s", brfiles, brfiles == 1 ? "" : "S");
+  print(COLS - 2 - (int)strlen(text), PAGE_Y + 2, text, GREY);
+  print(2, BR_LISTY - 1, "NAME", GREY);
+  print(BR_W + 2, BR_LISTY - 1, "NAME", GREY);
+  print(56, BR_LISTY - 1, "INSTRUMENT", GREY);
+  print(73, BR_LISTY - 1, "AD SR", GREY);
 
-    i = brscroll + r;
-    if (i >= brcount) break;
-    e = &brentries[i];
-    y = BR_LISTY + r;
-    hovered = over(1.0f, (float)y, (float)(x1 - 1), 1.0f);
-    sel = (i == brsel);
-    if (hovered)
+  if (over(1, BR_LISTY, BR_W - 2, BR_ROWS) && in.wheel) brfolderscroll -= in.wheel > 0 ? 3 : -3;
+  listscroll(BR_W - 2, brfoldercount, &brfolderscroll);
+  for (int r = 0; r < BR_ROWS && r + brfolderscroll < brfoldercount; r++)
+  {
+    int i = r + brfolderscroll, y = BR_LISTY + r;
+    bool hover = over(1, (float)y, BR_W - 3, 1);
+    if (hover)
     {
-      tip(e->dir ? "DOUBLE-CLICK TO OPEN THE FOLDER" : e->valid ? "CLICK TO TRY, DOUBLE-CLICK TO LOAD INTO THE PATCH" :
-        "NOT A GOATTRACKER INSTRUMENT");
+      tip("CLICK OR CTRL+UP/DOWN SELECTS A FOLDER; DOUBLE-CLICK OPENS IT");
       if (in.clicked)
       {
-        // A click tries an instrument (again), a double-click (a second
-        // click on the same row soon after) loads it or opens the folder
-        static Uint32 lastclick = 0;
-        static int lastrow = -1;
-        Uint32 now = SDL_GetTicks();
-        bool twice = (lastrow == i) && (now - lastclick <= (Uint32)(io.MouseDoubleClickTime * 1000.0f + 100.0f));
-        brsel = i;
-        sel = true;
-        lastrow = twice ? -1 : i;
-        lastclick = now;
-        if (twice) openentry(i, true);
-        else if (!e->dir) openentry(i, false);
+        bool twice = ImGui::IsMouseDoubleClicked(0) && i == brfoldersel;
+        selectfolder(i);
+        if (twice && i > 0) setfolder(brfolderpath);
       }
     }
-
+    bool sel = i == brfoldersel;
+    snprintf(text, sizeof text, "%.17s%s", brfolders[i].name, i ? "/" : "");
+    if (sel) fill(1, y, BR_W - 3, 1, SC_SPACE, BLUE, LIGHTBLUE);
+    print(2, y, text, sel ? BLUE : hover ? YELLOW : LIGHTBLUE, false, sel ? LIGHTBLUE : -1);
+  }
+  if (over(BR_W + 1, BR_LISTY, COLS - BR_W - 2, BR_ROWS) && in.wheel) brscroll -= in.wheel > 0 ? 3 : -3;
+  listscroll(COLS - 2, brcount, &brscroll);
+  if (!brcount) print(BR_W + 2, BR_LISTY + 1, brfailed ? "THE FOLDER CAN'T BE READ" : "NO INSTRUMENTS HERE", GREY);
+  for (int r = 0; r < BR_ROWS && r + brscroll < brcount; r++)
+  {
+    int i = r + brscroll, y = BR_LISTY + r;
+    BrowserEntry *e = &brentries[i];
+    bool hover = over(BR_W + 1, (float)y, COLS - BR_W - 3, 1);
+    if (hover)
+    {
+      tip("CLICK / UP / DOWN TO TRY; ENTER OR DOUBLE-CLICK TO KEEP; CTRL+Z PUTS BACK");
+      if (in.clicked)
+      {
+        bool twice = ImGui::IsMouseDoubleClicked(0) && i == brsel;
+        brsel = i;
+        openentry(i, twice);
+      }
+    }
+    bool sel = i == brsel;
+    char name[MAX_FILENAME];
     snprintf(name, sizeof name, "%s", e->name);
-    if (e->dir) strncat(name, "/", sizeof name - strlen(name) - 1);
-    else if (hasext(name, ".ins")) name[strlen(name) - 4] = 0;
-    name[31] = 0;
-    fg = e->dir ? LIGHTBLUE : e->valid ? WHITE : DARKGREY;
-    joinpath(full, sizeof full, browserfolder, e->name);
-    if ((pv.active) && (!e->dir) && (!strcmp(full, pv.path))) fg = YELLOW;
-    if (hovered && !sel) fg = YELLOW;
-    if (sel) fill(1, y, x1 - 1, 1, SC_SPACE, WHITE, LIGHTBLUE);
-    print(2, y, name, sel ? BLUE : fg, false, sel ? LIGHTBLUE : -1);
-    if (e->dir) print(51, y, "DIR", sel ? BLUE : GREY, false, sel ? LIGHTBLUE : -1);
-    else if (e->valid)
-    {
-      print(34, y, e->insname, sel ? BLUE : GREY, false, sel ? LIGHTBLUE : -1);
-      printfmt(51, y, sel ? BLUE : GREY, "%02X %02X", e->ad, e->sr);
-      if (sel) color(51, y, 5, 1, BLUE, LIGHTBLUE);
-    }
-  }
-
-  // Scroll bar
-  if (brcount > BR_ROWS)
-  {
-    int top = brscroll * BR_ROWS / brcount;
-    int len = BR_ROWS * BR_ROWS / brcount;
-    if (len < 1) len = 1;
-    if (top + len > BR_ROWS) top = BR_ROWS - len;
-    fill(x1, BR_LISTY, 1, BR_ROWS, SC_SPACE, DARKGREY, DARKGREY);
-    fill(x1, BR_LISTY + top, 1, len, SC_SPACE, LIGHTBLUE, LIGHTBLUE);
-    if (over((float)x1, (float)BR_LISTY, 1.0f, (float)BR_ROWS))
-    {
-      tip("SCROLL (OR USE THE WHEEL)");
-      if (in.clicked) brscroll += (in.y < BR_LISTY + top) ? -BR_ROWS : (in.y >= BR_LISTY + top + len) ? BR_ROWS : 0;
-    }
-  }
-
-  // The panel: what is selected, what happens
-  box(BR_W, PAGE_Y, COLS - BR_W, PAGE_H, LIGHTBLUE, "TRY OUT", WHITE);
-  {
-    const int px = BR_W + 2;
-    BrowserEntry *e = ((brsel >= 0) && (brsel < brcount)) ? &brentries[brsel] : NULL;
-    int target = pv.active ? pv.slot : editorInfo.einum;
-
-    // (19 columns inside the box)
-    if ((e) && (!e->dir) && (e->valid))
-    {
-      print(px, PAGE_Y + 2, e->insname[0] ? e->insname : "(NO NAME)", WHITE);
-      printfmt(px, PAGE_Y + 4, LIGHTBLUE, "ATTACK  %X", e->ad >> 4);
-      printfmt(px, PAGE_Y + 5, LIGHTBLUE, "DECAY   %X", e->ad & 15);
-      printfmt(px, PAGE_Y + 6, LIGHTBLUE, "SUSTAIN %X", e->sr >> 4);
-      printfmt(px, PAGE_Y + 7, LIGHTBLUE, "RELEASE %X", e->sr & 15);
-    }
-    else print(px, PAGE_Y + 2, e && e->dir ? "A FOLDER" : "NOTHING SELECTED", GREY);
-
-    if (pv.active)
-    {
-      printfmt(px, PAGE_Y + 9, YELLOW, "TRYING IN INS %02X", target);
-      print(px, PAGE_Y + 10, "NOT KEPT YET", GREY);
-    }
-    else printfmt(px, PAGE_Y + 9, GREY, "LOADS INTO INS %02X", target);
-
-    if (button(WID(ID_BROWSER, 10), px, PAGE_Y + 12, " LOAD ", false, WHITE, "KEEP THE SELECTED INSTRUMENT IN THE PATCH (ENTER)",
-      (e) && (!e->dir) && (e->valid)))
-      openentry(brsel, true);
-    if (button(WID(ID_BROWSER, 11), px + 7, PAGE_Y + 12, " PLAY ", false, WHITE, "PLAY THE INSTRUMENT BEING TRIED AGAIN", pv.active))
-      playpreview();
-    if (button(WID(ID_BROWSER, 12), px, PAGE_Y + 14, " PUT BACK ", false, WHITE, "STOP TRYING: THE PATCH AS IT WAS", pv.active))
-      cancelpreview();
-
-    print(px, PAGE_Y + 17, "UP/DOWN   TRY", GREY);
-    print(px, PAGE_Y + 18, "ENTER     LOAD", GREY);
-    print(px, PAGE_Y + 19, "DBL-CLICK LOAD/OPEN", GREY);
-    print(px, PAGE_Y + 20, "BACKSPACE PARENT", GREY);
-    print(px, PAGE_Y + 21, "HOME END  TOP/END", GREY);
-    print(px, PAGE_Y + 22, "Z-M Q-P   PLAY", GREY);
-    print(px, PAGE_Y + 23, "PGUP/PGDN OCTAVE", GREY);
-    print(px, PAGE_Y + 25, "LEAVING THIS PAGE", GREY);
-    print(px, PAGE_Y + 26, "PUTS BACK WHAT WAS", GREY);
-    print(px, PAGE_Y + 27, "TRIED BUT NOT KEPT", GREY);
+    if (hasext(name, ".ins")) name[strlen(name) - 4] = 0;
+    name[30] = 0;
+    if (sel) fill(BR_W + 1, y, COLS - BR_W - 3, 1, SC_SPACE, BLUE, LIGHTBLUE);
+    print(BR_W + 2, y, name, sel ? BLUE : e->valid ? WHITE : DARKGREY, false, sel ? LIGHTBLUE : -1);
+    print(56, y, e->insname, sel ? BLUE : GREY, false, sel ? LIGHTBLUE : -1);
+    if (e->valid) printfmt(73, y, sel ? BLUE : GREY, "%02X %02X", e->ad, e->sr);
+    if (sel) color(73, y, 5, 1, BLUE, LIGHTBLUE);
   }
 }
+
+/* SID song browser: background extraction never touches the open song. */
+static SIDINSTRUMENTS sibank;
+static SDL_Thread *sithread = NULL;
+static SDL_atomic_t sidone;
+static SDL_atomic_t sicancel;
+static char sipath[MAX_PATHNAME], siscanned[MAX_PATHNAME], sireport[512];
+static BrowserEntry *sifiles = NULL;
+static int sicount = 0, sisel = -1, siscroll = 0, siins = -1, siinsscroll = 0;
+static int simove = 0, sijump = 0, sisongmove = 0, siseconds = 180;
+static bool sienter = false, siparent = false, sirescan = true, sifailed = false;
+
+static int sidcancelled(void *) { return SDL_AtomicGet(&sicancel); }
+
+static int scan_sid_worker(void *)
+{
+  sid_instruments_read(sipath, siseconds, &sibank, sireport, sizeof sireport, sidcancelled, NULL);
+  SDL_AtomicSet(&sidone, 1);
+  return 0;
+}
+
+extern "C" void gui_designerwaitsid(void)
+{
+  if (sithread)
+  {
+    SDL_AtomicSet(&sicancel, 1);
+    SDL_WaitThread(sithread, NULL);
+    sithread = NULL;
+  }
+}
+
+static void scansidfolder(void)
+{
+  cancelpreview();
+  gui_designerwaitsid();
+  sid_instruments_free(&sibank);
+  sipath[0] = sireport[0] = 0;
+  snprintf(siscanned, sizeof siscanned, "%s", sidbrowserfolder);
+  sicount = siscroll = siinsscroll = 0;
+  sisel = siins = -1;
+  sirescan = false;
+  sifailed = true;
+  if (!sifiles) sifiles = (BrowserEntry *)calloc(BR_MAXENTRIES, sizeof(BrowserEntry));
+  if (!sifiles) return;
+  DIR *d = opendir(sidbrowserfolder);
+  if (!d) return;
+  sifailed = false;
+  struct dirent *de;
+  while ((de = readdir(d)) != NULL && sicount < BR_MAXENTRIES)
+  {
+    struct stat st;
+    char full[MAX_PATHNAME * 2];
+    if (de->d_name[0] == '.') continue;
+    joinpath(full, sizeof full, sidbrowserfolder, de->d_name);
+    if (strlen(full) >= MAX_PATHNAME || stat(full, &st)) continue;
+    bool dir = (st.st_mode & S_IFDIR) != 0;
+    if (!dir && !hasext(de->d_name, ".sid")) continue;
+    BrowserEntry *e = &sifiles[sicount++];
+    memset(e, 0, sizeof *e);
+    snprintf(e->name, sizeof e->name, "%s", de->d_name);
+    e->dir = dir;
+  }
+  closedir(d);
+  qsort(sifiles, sicount, sizeof(BrowserEntry), entrycmp);
+}
+
+static void selectsid(int i, bool openfolder)
+{
+  if (!sicount) return;
+  i = clampint(i, 0, sicount - 1);
+  bool changed = i != sisel;
+  sisel = i;
+  if (sisel < siscroll) siscroll = sisel;
+  if (sisel >= siscroll + BR_ROWS) siscroll = sisel - BR_ROWS + 1;
+  if (!changed && !openfolder) return;
+  cancelpreview();
+  gui_designerwaitsid();
+  sid_instruments_free(&sibank);
+  siins = -1;
+  siinsscroll = 0;
+  sipath[0] = sireport[0] = 0;
+  if (sifiles[i].dir)
+  {
+    if (openfolder)
+    {
+      char full[MAX_PATHNAME];
+      joinpath(full, sizeof full, sidbrowserfolder, sifiles[i].name);
+      snprintf(sidbrowserfolder, MAX_PATHNAME, "%s", full);
+    }
+    return;
+  }
+  joinpath(sipath, sizeof sipath, sidbrowserfolder, sifiles[i].name);
+  SDL_AtomicSet(&sidone, 0);
+  SDL_AtomicSet(&sicancel, 0);
+  sithread = SDL_CreateThread(scan_sid_worker, "SID instruments", NULL);
+  if (!sithread) snprintf(sireport, sizeof sireport, "Could not start SID analysis: %s", SDL_GetError());
+}
+
+static bool installsid(const SIDINSTRUMENT *item, int slot)
+{
+  // The caller has a complete preview/undo snapshot. Reclaim only table
+  // parts owned by the old instrument; shared rows remain intact.
+  deleteinstrtable(slot);
+  return sid_instrument_merge(item, &instr[slot], ltable, rtable, 0) != 0;
+}
+
+static void trysid(int i, bool keep)
+{
+  if (sithread || i < 0 || i >= sibank.count) return;
+  cancelpreview();
+  closeedit();
+  int slot = clampint(editorInfo.einum, 1, MAX_INSTR - 1);
+  memcpy(pv.instr, instr, sizeof instr);
+  memcpy(pv.ltable, ltable, sizeof ltable);
+  memcpy(pv.rtable, rtable, sizeof rtable);
+  memcpy(pv.pattern, pattern, sizeof pattern);
+  pv.slot = slot;
+  pv.sid = true;
+  pv.siditem = sibank.items[i];
+  pv.path[0] = 0;
+  stopsong();
+  if (!installsid(&pv.siditem, slot))
+  {
+    putsongback();
+    gui_alert("Instrument does not fit", "There is not enough free table space. The song has not been changed.");
+    return;
+  }
+  editorInfo.einum = slot;
+  pv.sum = songsum();
+  pv.active = true;
+  siins = i;
+  if (siins < siinsscroll) siinsscroll = siins;
+  if (siins >= siinsscroll + BR_ROWS - 3) siinsscroll = siins - (BR_ROWS - 3) + 1;
+  playpreview();
+  if (keep)
+  {
+    keeppreview();
+    gui_message("Loaded SID instrument into %02X (CTRL+Z undoes)", slot);
+  }
+}
+
+static void sidparent(void)
+{
+  char path[MAX_PATHNAME];
+  snprintf(path, sizeof path, "%s", sidbrowserfolder);
+  int len = (int)strlen(path);
+  while (len > 1 && isslash(path[len-1])) path[--len] = 0;
+  while (len > 0 && !isslash(path[len-1])) len--;
+  if (len <= 0) return;
+  path[len] = 0;
+  if (len > 1 && path[len-2] != ':') path[len-1] = 0;
+  snprintf(sidbrowserfolder, MAX_PATHNAME, "%s", path);
+}
+
+static void drawsidpage(void)
+{
+  const int split = 40;
+  char text[MAX_PATHNAME];
+  if (!sidbrowserfolder[0]) snprintf(sidbrowserfolder, MAX_PATHNAME, "%s", gt_folder(FOLDER_IMPORT));
+  if (!sidbrowserfolder[0]) getcwd(sidbrowserfolder, MAX_PATHNAME);
+  if (sirescan || strcmp(siscanned, sidbrowserfolder)) scansidfolder();
+  if (sithread && SDL_AtomicGet(&sidone)) gui_designerwaitsid();
+  if (sisongmove) selectsid(sisel < 0 ? 0 : sisel + sisongmove, false);
+  sisongmove = 0;
+  if (!sithread && sibank.count)
+  {
+    int next = siins;
+    if (sijump) next = sijump < 0 ? 0 : sibank.count - 1;
+    else if (simove) next = siins < 0 ? 0 : clampint(siins + simove, 0, sibank.count - 1);
+    if (next != siins) trysid(next, false);
+    if (sienter) trysid(siins < 0 ? 0 : siins, true);
+  }
+  else if (sienter && sisel >= 0 && sifiles[sisel].dir) selectsid(sisel, true);
+  if (siparent) sidparent();
+  simove = sijump = 0;
+  sienter = siparent = false;
+
+  box(0, PAGE_Y, split, PAGE_H, LIGHTBLUE, "SID IMPORT", WHITE);
+  box(split, PAGE_Y, COLS - split, PAGE_H, LIGHTBLUE, "INSTRUMENT BROWSER", WHITE);
+  if (button(WID(ID_SID, 1), 2, PAGE_Y + 2, "SET FOLDER", false, LIGHTBLUE, "CHOOSE A FOLDER OF SID SONGS"))
+    cmd_post(GTCMD_SIDBROWSEFOLDER);
+  if (button(WID(ID_SID, 2), 14, PAGE_Y + 2, "PARENT", false, LIGHTBLUE, "THE FOLDER ABOVE (BACKSPACE)")) sidparent();
+  snprintf(text, sizeof text, "%dS", siseconds);
+  if (button(WID(ID_SID, 3), 25, PAGE_Y + 2, text, false, LIGHTBLUE, "SCAN LENGTH PER SUBTUNE: 60 / 180 / 600 SECONDS", !sithread))
+    siseconds = siseconds == 60 ? 180 : siseconds == 180 ? 600 : 60;
+  if (button(WID(ID_SID, 4), split + 2, PAGE_Y + 2, "REFRESH", false, LIGHTBLUE, "RESCAN THE SELECTED SID AT THE CHOSEN LENGTH", !sithread))
+  {
+    if (sisel >= 0 && !sifiles[sisel].dir) selectsid(sisel, true);
+    else sirescan = true;
+  }
+  if (button(WID(ID_SID, 5), split + 12, PAGE_Y + 2, "LOAD", false, WHITE, "KEEP THE SELECTED SOUND (ENTER)", !sithread && siins >= 0)) trysid(siins, true);
+  if (button(WID(ID_SID, 6), split + 19, PAGE_Y + 2, "MATCH SID", false, LIGHTBLUE, "USE THE SID'S CLOCK, SPEED AND HARD RESTART FOR PLAYBACK", !sithread && sibank.count > 0))
+  {
+    keeppreview();
+    SID2SNG_PLAYBACK *pb = &sibank.playback;
+    undoCreateEditorInfoBackup();
+    editorInfo.ntsc = pb->ntsc;
+    if (sibank.info.model == 1 || sibank.info.model == 2) editorInfo.sidmodel = sibank.info.model - 1;
+    if (pb->multiplier >= 0) editorInfo.multiplier = pb->multiplier;
+    if (pb->adparam >= 0) editorInfo.adparam = pb->adparam;
+    if (pb->optimizepulse >= 0) editorInfo.optimizepulse = pb->optimizepulse;
+    if (pb->optimizerealtime >= 0) editorInfo.optimizerealtime = pb->optimizerealtime;
+    undoAddEditorSettingsToList();
+    do_sound_init();
+  }
+  print(2, BR_LISTY - 1, "NAME", GREY);
+  print(split + 2, BR_LISTY - 1, "NAME", GREY);
+  if (over(1, BR_LISTY, split - 2, BR_ROWS) && in.wheel) siscroll -= in.wheel > 0 ? 3 : -3;
+  listscroll(split - 2, sicount, &siscroll);
+  for (int r = 0; r < BR_ROWS && r + siscroll < sicount; r++)
+  {
+    int i = r + siscroll, y = BR_LISTY + r;
+    bool hover = over(1, (float)y, split - 3, 1);
+    if (hover)
+    {
+      tip(sifiles[i].dir ? "DOUBLE-CLICK TO OPEN FOLDER" : "SELECT A SID TO EXTRACT ITS INSTRUMENTS; CTRL+UP/DOWN SELECTS SONGS");
+      if (in.clicked) selectsid(i, ImGui::IsMouseDoubleClicked(0));
+    }
+    bool sel = i == sisel;
+    if (sel) fill(1, y, split - 3, 1, SC_SPACE, BLUE, LIGHTBLUE);
+    snprintf(text, sizeof text, "%.34s%s", sifiles[i].name, sifiles[i].dir ? "/" : "");
+    print(2, y, text, sel ? BLUE : sifiles[i].dir ? LIGHTBLUE : WHITE, false, sel ? LIGHTBLUE : -1);
+  }
+  if (!sicount) print(2, BR_LISTY + 1, sifailed ? "THE FOLDER CAN'T BE READ" : "NO SID FILES HERE", GREY);
+  if (sithread) print(split + 2, BR_LISTY + 1, "ANALYSING SID...", YELLOW);
+  else
+  {
+    if (over(split + 1, BR_LISTY, COLS - split - 2, BR_ROWS) && in.wheel) siinsscroll -= in.wheel > 0 ? 3 : -3;
+    listscroll(COLS - 2, sibank.count, &siinsscroll, BR_ROWS - 3);
+    for (int r = 0; r < BR_ROWS - 3 && r + siinsscroll < sibank.count; r++)
+    {
+      int i = r + siinsscroll, y = BR_LISTY + r;
+      bool hover = over(split + 1, (float)y, COLS - split - 3, 1);
+      if (hover)
+      {
+        tip("CLICK / UP / DOWN TO TRY; ENTER OR DOUBLE-CLICK TO KEEP; CTRL+Z PUTS BACK");
+        if (in.clicked) trysid(i, ImGui::IsMouseDoubleClicked(0));
+      }
+      bool sel = i == siins;
+      if (sel) fill(split + 1, y, COLS - split - 3, 1, SC_SPACE, BLUE, LIGHTBLUE);
+      print(split + 2, y, sibank.items[i].instrument.name, sel ? BLUE : WHITE, false, sel ? LIGHTBLUE : -1);
+    }
+    if (sireport[0])
+    {
+      print(split + 2, PAGE_Y + PAGE_H - 3, sibank.count ? sibank.exact ? "EXACT GT DATA; NAMES UNAVAILABLE" : "CAPTURED SOUNDS: APPROXIMATE" : "NO INSTRUMENTS FOUND", sibank.exact ? LIGHTGREEN : YELLOW);
+      if (button(WID(ID_SID, 7), split + 2, PAGE_Y + PAGE_H - 2, "DETAILS", false, LIGHTBLUE, sireport))
+        gui_alert("SID instrument extraction", sireport);
+    }
+  }
+}
+
 
 /*
  * The frame
@@ -2773,7 +2903,7 @@ void gui::drawdesigner(SDL_Renderer *renderer)
   drawnlastframe = true;
   // The browser's try-out ends when its page is left or another patch is
   // chosen; its note is let go after a moment
-  if ((pv.active) && ((page != PAGE_BROWSER) || (editorInfo.einum != pv.slot))) cancelpreview();
+  if ((pv.active) && ((page != (pv.sid ? PAGE_SID : PAGE_BROWSER)) || (editorInfo.einum != pv.slot))) cancelpreview();
   if ((heldsource == SRC_PREVIEW) && (SDL_GetTicks() - previewtime >= PREVIEWMS)) noteoff(SRC_PREVIEW, 0);
   bindpatch();
   if (seqosc >= PATCH_OSC) seqosc = 0;
@@ -2829,11 +2959,13 @@ void gui::drawdesigner(SDL_Renderer *renderer)
     case PAGE_WAVE: drawwavepage(); break;
     case PAGE_PULSE: drawpulsepage(); break;
     case PAGE_FILTER: drawfilterpage(); break;
-    case PAGE_EMU: drawemupage(); break;
+    case PAGE_SID: drawsidpage(); break;
     case PAGE_BROWSER: drawbrowserpage(); break;
   }
   hline(0, HINT_Y - 1, COLS, LIGHTBLUE);
-  drawhint();
+  if (page == PAGE_BROWSER) folderfooter(brfolderpath);
+  else if (page == PAGE_SID) folderfooter(sidbrowserfolder);
+  else drawhint();
 
   if ((nav == NAV_LEFT) || (nav == NAV_RIGHT)) movefocus();
   if (!in.down) active = 0;
@@ -2875,6 +3007,7 @@ void gui::opendesigner(void)
 void gui::closedesigner(void)
 {
   if (!showdesigner) return;
+  gui_designerwaitsid();
   cancelpreview();
   if (heldnote) noteoff(heldsource, heldkey);
   commitname();
@@ -2926,6 +3059,30 @@ void gui::designerkey(const SDL_KeyboardEvent &k, bool down)
       case SDLK_ESCAPE: nameedit = false; break;
     }
     return;
+  }
+
+  if (page == PAGE_BROWSER && (mod & KMOD_CTRL) && (sym == SDLK_UP || sym == SDLK_DOWN))
+  {
+    brfoldermove += sym == SDLK_UP ? -1 : 1;
+    return;
+  }
+
+  if (page == PAGE_SID && (mod & KMOD_CTRL) && (sym == SDLK_UP || sym == SDLK_DOWN))
+  {
+    sisongmove += sym == SDLK_UP ? -1 : 1;
+    return;
+  }
+  if (page == PAGE_SID && !(mod & (KMOD_CTRL | KMOD_GUI | KMOD_ALT)))
+  {
+    switch (sym)
+    {
+      case SDLK_UP: simove--; return;
+      case SDLK_DOWN: simove++; return;
+      case SDLK_HOME: sijump = -1; return;
+      case SDLK_END: sijump = 1; return;
+      case SDLK_BACKSPACE: if (!k.repeat) siparent = true; return;
+      case SDLK_RETURN: case SDLK_KP_ENTER: if (!k.repeat) sienter = true; return;
+    }
   }
 
   // CTRL / CMD: undo; other combinations do nothing here

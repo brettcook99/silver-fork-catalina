@@ -156,6 +156,7 @@ char instrfilter[MAX_FILENAME];
 char instrpath[MAX_PATHNAME];
 // Folder shown by the SID designer's instrument browser ("" = not chosen)
 char browserfolder[MAX_PATHNAME];
+char sidbrowserfolder[MAX_PATHNAME];
 char packedpath[MAX_PATHNAME];
 char importpath[MAX_PATHNAME];
 // The folders read from the config file (see gt_folder())
@@ -366,6 +367,8 @@ int main(int argc, char **argv)
 		if (!strcmp(midi_inputdevice, "0")) midi_inputdevice[0] = 0;
 		getpathparam(configfile, midi_controllerdevice);
 		if (!strcmp(midi_controllerdevice, "0")) midi_controllerdevice[0] = 0;
+		getpathparam(configfile, sidbrowserfolder);
+		if (!strcmp(sidbrowserfolder, "0")) sidbrowserfolder[0] = 0;
 		fclose(configfile);
 
 		// A config file saved with an old default sound buffer gets the
@@ -825,6 +828,7 @@ int main(int argc, char **argv)
 		fprintf(configfile, ";Audio output device (0 = the system's default)\n%s\n\n", audiodevice[0] ? audiodevice : "0");
 		fprintf(configfile, ";MIDI input device: notes and knobs (0 = every device)\n%s\n\n", midi_inputdevice[0] ? midi_inputdevice : "0");
 		fprintf(configfile, ";MIDI controller device: its buttons are the transport (0 = none)\n%s\n\n", midi_controllerdevice[0] ? midi_controllerdevice : "0");
+		fprintf(configfile, ";Last SID instrument browser folder (0 = import folder)\n%s\n\n", sidbrowserfolder[0] ? sidbrowserfolder : "0");
 		fclose(configfile);
 	}
 	savemididevices();
@@ -3356,6 +3360,70 @@ void orderlistaddrow(void)
 	gui_message("Patterns %02X %02X %02X added to the orderlists", high + 1, high + 2, high + 3);
 }
 
+// The "-" beside "+": remove the last pattern of each channel atomically.
+// Keep at least one pattern per channel, and keep any removed pattern that
+// another orderlist still uses. The operation (including table-free pattern
+// data, restart positions and cursor) is a single undo step.
+void orderlistremoverow(void)
+{
+	int s = editorInfo.esnum, c, d, e, p;
+	int cut[MAX_CHN], removed[MAX_CHN];
+	GTUNDO_OBJECT *undo;
+	countpatternlengths();
+	for (c = 0; c < MAX_CHN; c++)
+	{
+		int previous = -1, last = -1;
+		for (e = 0; e < songlen[s][c]; e++)
+			if (songorder[s][c][e] < MAX_PATT) { previous = last; last = e; }
+		if (previous < 0)
+		{
+			gui_message("Keep at least one pattern in each channel");
+			return;
+		}
+		removed[c] = songorder[s][c][last];
+		cut[c] = previous + 1; // Also remove commands belonging to the last pattern
+	}
+	stopsong();
+	undo = undoCreateEditorInfo();
+	updateUndoBuffer(UNDO_AREA_CHANNEL_EDITOR_INFO);
+	undoAreaSetCheckForChange(UNDO_AREA_CHANNEL_EDITOR_INFO, 0, UNDO_AREA_DIRTY_CHECK);
+	undoAreaSetCheckForChange(UNDO_AREA_ORDERLIST_LEN, 0, UNDO_AREA_DIRTY_CHECK);
+	undoAreaSetCheckForChange(UNDO_AREA_PATTERN_LEN, 0, UNDO_AREA_DIRTY_CHECK);
+	for (c = 0; c < MAX_CHN; c++)
+	{
+		unsigned char *ol = songorder[s][c];
+		int restart = ol[songlen[s][c] + 1];
+		undoAreaSetCheckForChange(UNDO_AREA_ORDERLIST, c + s * MAX_CHN, UNDO_AREA_DIRTY_CHECK);
+		ol[cut[c]] = LOOPSONG;
+		ol[cut[c] + 1] = restart < cut[c] ? restart : 0;
+		editorUndoInfo.editorInfo[c].espos = cut[c] - 1;
+		editorUndoInfo.editorInfo[c].epnum = ol[cut[c] - 1];
+		editorUndoInfo.editorInfo[c].esend = 0;
+	}
+	countpatternlengths();
+	for (c = 0; c < MAX_CHN; c++)
+	{
+		int used = 0;
+		p = removed[c];
+		for (d = 0; d < MAX_SONGS; d++)
+			for (e = 0; e < MAX_CHN; e++)
+				for (int n = 0; n < songlen[d][e]; n++)
+					if (songorder[d][e][n] == p) used = 1;
+		if (!used)
+		{
+			undoAreaSetCheckForChange(UNDO_AREA_PATTERN, p, UNDO_AREA_DIRTY_CHECK);
+			clearpattern(p);
+		}
+	}
+	countpatternlengths();
+	editorInfo.eseditpos = cut[editorInfo.eschn] - 1;
+	editorInfo.escolumn = editorInfo.eppos = 0;
+	editorInfo.epview = -VISIBLEPATTROWS / 2;
+	editorInfo.esmarkchn = editorInfo.epmarkchn = -1;
+	if (undoValidateUndoAreas(undo) == 0) undoFreeUndoObject(undo);
+	gui_message("Removed the last pattern from each channel (Undo restores them)");
+}
+
 // Clears rows first-last of channel c's pattern (rests, no instruments or
 // commands) as one undo step. last < 0: the whole pattern
 static void clearpatternrows(int c, int first, int last)
@@ -3579,6 +3647,11 @@ void runcommand(int cmd, const char *path)
 	case GTCMD_BROWSEFOLDER:
 		if (filedialog_folder("Choose the folder of instruments to browse", browserfolder[0] ? browserfolder : gt_folder(FOLDER_INSTR), newpath, MAX_PATHNAME))
 			strcpy(browserfolder, newpath);
+		break;
+
+	case GTCMD_SIDBROWSEFOLDER:
+		if (filedialog_folder("Choose a folder of SID songs", sidbrowserfolder[0] ? sidbrowserfolder : gt_folder(FOLDER_IMPORT), newpath, MAX_PATHNAME))
+			strcpy(sidbrowserfolder, newpath);
 		break;
 
 	case GTCMD_SAVEINSTR:

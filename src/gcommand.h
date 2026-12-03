@@ -112,6 +112,7 @@ enum
   GTCMD_EXPORTMIDI,       // Save the song as a MIDI file
   GTCMD_SELECTALLCHN,     // Mark all three channels (CMD+SHIFT+A)
 
+  GTCMD_SIDBROWSEFOLDER,  // Designer's SID song directory
   GTCMD_COUNT
 };
 

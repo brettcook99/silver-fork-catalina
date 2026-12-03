@@ -18,4 +18,6 @@ $CC -O2 -DGT2RELOC -I"$OUT" -I"$SRC" -I"$SRC/asm" -o "$OUT/relocharness" \
   "$OUT/harness.c" "$OUT/greloc.c" "$SRC"/asm/*.c -lm
 $CC -O2 -Wall -o "$OUT/sid2sng" \
   "$SRC/sid2sng.c" "$SRC/gsidimport.c" "$SRC/gsngwrite.c" "$SRC/cpu6502.c" -lm
+$CC -O2 -I"$SRC" -o "$OUT/instruments" \
+  "$HERE/instruments.c" "$SRC/gsidimport.c" "$SRC/gsngwrite.c" "$SRC/cpu6502.c" -lm
 echo "Built $OUT/relocharness and $OUT/sid2sng"

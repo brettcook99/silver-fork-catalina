@@ -843,6 +843,8 @@ static int importsid(const char *path, const SID2SNG_OPTIONS *opt)
   char speed[64];
   SID2SNG_PLAYBACK pb;
 
+  gui_designerwaitsid();
+  gt_dirname(path, sidbrowserfolder, MAX_PATHNAME);
   stopsong();
   tempfilename("goattrk2-sid.sng", temppath, MAX_PATHNAME);
   report[0] = 0;
@@ -1093,15 +1095,15 @@ int filedialog_folder(const char *title, const char *startdir, char *path, int p
 #ifdef __APPLE__
   return macfile_folder(title, ((startdir) && (startdir[0])) ? startdir : NULL, path, pathsize);
 #else
-  // The classic file selector can only pick files: any instrument in the
-  // folder is chosen
+  // The classic file selector can only pick files: choose any file in the
+  // folder, whether this is an instrument or SID browser.
   static char name[MAX_FILENAME] = "";
   char dir[MAX_PATHNAME];
   char fulltitle[MAX_PATHNAME];
-  char filter[MAX_FILENAME] = "*.ins";       // The selector changes it
+  char filter[MAX_FILENAME] = "*";           // The selector changes it
 
   snprintf(dir, sizeof dir, "%s", ((startdir) && (startdir[0])) ? startdir : gt_folder(FOLDER_INSTR));
-  snprintf(fulltitle, sizeof fulltitle, "%s (pick any instrument in it)", title);
+  snprintf(fulltitle, sizeof fulltitle, "%s (pick any file in it)", title);
   if (!fileselector(name, dir, filter, fulltitle, 0)) return 0;
   snprintf(path, pathsize, "%s", dir);
   return 1;

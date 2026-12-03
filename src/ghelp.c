@@ -203,6 +203,8 @@ void onlinehelp(int standalone,int context)
     "Click + after POS: adds a row",
     "  of new patterns at the end",
     "  (00 01 02 -> 03 04 05)",
+    "Click -: remove the last pattern",
+    "  in each channel (undoable)",
     NULL
   };
 

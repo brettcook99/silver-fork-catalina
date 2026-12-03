@@ -1,6 +1,8 @@
 #ifndef GSIDIMPORT_H
 #define GSIDIMPORT_H
 
+#include "gcommon.h"
+
 // C64 music file (.sid, PSID/RSID) -> GoatTracker song (.sng) conversion.
 // Used by the tracker (import) and the sid2sng tool. Plain C, no UI.
 //
@@ -143,5 +145,41 @@ int sid2sng(const char *sidpath, const char *sngpath, const SID2SNG_OPTIONS *opt
 // slow; NTSC tunes are converted for GoatTracker's NTSC mode)
 int sid2sng_play(const char *sidpath, const char *sngpath, const SID2SNG_OPTIONS *opt, SID2SNG_PLAYBACK *playback,
   char *report, int reportsize);
+
+// A self-contained instrument: only its reachable table rows, with every
+// pointer relocated to these tables (including wavetable commands). Unlike
+// a song conversion, each candidate has its own full table budget.
+typedef struct
+{
+  INSTR instrument;
+  int tablelen[MAX_TABLES];
+  unsigned char left[MAX_TABLES][MAX_TABLELEN];
+  unsigned char right[MAX_TABLES][MAX_TABLELEN];
+  int subtune, voice;
+} SIDINSTRUMENT;
+
+typedef struct
+{
+  SIDINFO info;
+  SID2SNG_PLAYBACK playback;
+  SIDINSTRUMENT *items;
+  int count, exact, limited;
+} SIDINSTRUMENTS;
+
+// Caller zero-initializes the bank, then frees it with sid_instruments_free.
+// Exact recovery is tried first; otherwise each subtune is recorded for
+// seconds (1-1800). Non-GT players have no standard instrument directory:
+// these are observed sounds, not names/unused instruments from the source.
+// Like sid2sng_play, call serially: the analyzer has private tuning state.
+int sid_instruments_read(const char *path, int seconds, SIDINSTRUMENTS *bank, char *report, int reportsize,
+  int (*cancelled)(void *), void *user);
+void sid_instruments_free(SIDINSTRUMENTS *bank);
+int sid_instrument_pack(const INSTR *instrument, const unsigned char left[MAX_TABLES][MAX_TABLELEN],
+  const unsigned char right[MAX_TABLES][MAX_TABLELEN], SIDINSTRUMENT *out);
+// Append and relocate into an editor's tables. Capacity is checked before
+// any mutation; on failure nothing changes. targetvoice is 0-2 for the
+// destination's filter routing, or -1 to preserve the source routing.
+int sid_instrument_merge(const SIDINSTRUMENT *item, INSTR *dest,
+  unsigned char left[MAX_TABLES][MAX_TABLELEN], unsigned char right[MAX_TABLES][MAX_TABLELEN], int targetvoice);
 
 #endif
