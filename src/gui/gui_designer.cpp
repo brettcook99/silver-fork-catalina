@@ -165,7 +165,6 @@ static struct
 {
   bool active;
   bool sid;
-  SIDINSTRUMENT siditem;
   int slot;                           // The instrument it is loaded into
   char path[MAX_PATHNAME];
   unsigned sum;                       // Checksum of the song with it loaded
@@ -174,7 +173,6 @@ static struct
   unsigned char rtable[MAX_TABLES][MAX_TABLELEN];
   unsigned char pattern[MAX_PATT][MAX_PATTROWS * 4 + 4];
 } pv;
-static bool installsid(const SIDINSTRUMENT *item, int slot);
 static void keeppreview(void);
 static void cancelpreview(void);
 
@@ -963,6 +961,7 @@ static void drawvoices(void)
   {
     releasevoices();
     polyphony = count;
+    setauditionvoices(count);
   }
   printfmt(x, HINT_Y, WHITE, "%02d", polyphony);
 }
@@ -2490,23 +2489,42 @@ static void cancelpreview(void)
 }
 
 // The instrument tried stays, as an undo step of its own
+template<typename T, size_t N>
+static void swaprows(T (&saved)[N], T (&live)[N])
+{
+  unsigned char row[sizeof(T)];
+  for (size_t i = 0; i < N; ++i)
+  {
+    memcpy(row, &saved[i], sizeof row);
+    memcpy(&saved[i], &live[i], sizeof row);
+    memcpy(&live[i], row, sizeof row);
+  }
+}
+
+static void swappreviewsong(void)
+{
+  swaprows(pv.instr, instr);
+  swaprows(pv.ltable, ltable);
+  swaprows(pv.rtable, rtable);
+  swaprows(pv.pattern, pattern);
+}
+
 static void keeppreview(void)
 {
-  char path[MAX_PATHNAME];
-  int c;
-
   if (!pv.active) return;
   pv.active = false;
   if (songsum() != pv.sum) return;
-  strcpy(path, pv.path);
-  putsongback();
+  // Record the pre-audition state for undo, then restore exactly what the
+  // user heard. The source file may have moved since the preview started.
+  sound_lockplayer();
+  swappreviewsong();
   undobegin();
-  for (c = 0; c < MAX_INSTR; c++) undoinstrument(c);
-  for (c = 0; c < MAX_TABLES; c++) undotable(c);
-  for (c = 0; c < MAX_PATT; c++) undopattern(c);
-  if (pv.sid) installsid(&pv.siditem, pv.slot);
-  else loadinto(path, pv.slot);
+  for (int c = 0; c < MAX_INSTR; c++) undoinstrument(c);
+  for (int c = 0; c < MAX_TABLES; c++) undotable(c);
+  for (int c = 0; c < MAX_PATT; c++) undopattern(c);
+  swappreviewsong();
   undoend();
+  sound_unlockplayer();
 }
 
 static void playpreview(void)
@@ -2732,7 +2750,7 @@ static void drawbrowserpage(void)
     bool sel = i == brsel;
     char name[MAX_FILENAME];
     snprintf(name, sizeof name, "%s", e->name);
-    if (hasext(name, ".ins")) name[strlen(name) - 4] = 0;
+    if (hasext(name, ".ins") || hasext(name, ".inst")) *strrchr(name, '.') = 0;
     name[30] = 0;
     if (sel) listselection(BR_W + 2, y, COLS, brcount > BR_ROWS);
     print(BR_W + 2, y, name, sel ? BLUE : e->valid ? WHITE : DARKGREY, false, sel ? LIGHTBLUE : -1);
@@ -2860,11 +2878,10 @@ static void trysid(int i, bool keep)
   memcpy(pv.pattern, pattern, sizeof pattern);
   pv.slot = slot;
   pv.sid = true;
-  pv.siditem = sibank.items[i];
   pv.path[0] = 0;
   stopsong();
   resetinstrumentfilter();
-  if (!installsid(&pv.siditem, slot))
+  if (!installsid(&sibank.items[i], slot))
   {
     putsongback();
     gui_alert("Instrument does not fit", "There is not enough free table space. The song has not been changed.");
@@ -3174,6 +3191,7 @@ void gui::opendesigner(void)
   if (editorInfo.einum < 1) editorInfo.einum = 1;
   editorInfo.editmode = EDIT_INSTRUMENT;
   showdesigner = true;
+  setauditionvoices(polyphony);
   drawnlastframe = false;
   // It always opens on the BROWSER page
   page = PAGE_BROWSER;
@@ -3202,6 +3220,7 @@ void gui::closedesigner(void)
   if (firstosc() >= 0) editorInfo.einum = osc[firstosc()];
   editorInfo.editmode = savededitmode;
   showdesigner = false;
+  setauditionvoices(0);
   drawnlastframe = false;
   retroblockmouse();
   c64::freescreen();

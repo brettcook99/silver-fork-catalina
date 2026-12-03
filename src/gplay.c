@@ -352,6 +352,13 @@ void mutechannel(int chnnum)
   chn[chnnum].mute ^= 1;
 }
 
+static SDL_atomic_t auditionroutes;
+
+void setauditionvoices(int voices)
+{
+  SDL_AtomicSet(&auditionroutes, voices > 1 ? (1 << voices) - 1 : 0);
+}
+
 // The SID filter belongs to the chip, so loading a different instrument
 // must also retire the previous instrument's running filter program.
 void resetinstrumentfilter(void)
@@ -603,6 +610,13 @@ static void runplayer(void)
     sidreg[0x15] = 0x00;
     sidreg[0x16] = filtercutoff;
     sidreg[0x17] = filterctrl;
+    if (songinit == PLAY_STOPPED && (filterctrl & 7))
+    {
+      // A polyphonic audition copies one instrument onto multiple voices.
+      // Its filter follows those copies without editing the saved routing.
+      int routes = SDL_AtomicGet(&auditionroutes);
+      if (routes) sidreg[0x17] = (filterctrl & ~7) | routes;
+    }
     sidreg[0x18] = filtertype | masterfader;
 
     // The channels. One that plays a note played at once runs on its own

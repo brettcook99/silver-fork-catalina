@@ -19,6 +19,12 @@ jobs:
       - name: Test SID instrument extraction
         run: sh src/tests/sid2sng/instruments.sh
 
+      - name: Test native save and preferences panels
+        timeout-minutes: 2
+        run: |
+          clang -fobjc-arc -framework Cocoa src/gmacdialogs.m src/tests/macos/dialogs.m -o "$RUNNER_TEMP/gt-dialogs-test"
+          "$RUNNER_TEMP/gt-dialogs-test"
+
       - name: Build GoatTracker Ultimate.app (x86_64, macOS 10.15+)
         run: bash build_catalina.sh
 
