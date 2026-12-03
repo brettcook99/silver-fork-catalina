@@ -55,6 +55,7 @@ int gui_command(int cmd);
 int gui_designeractive(void);
 // Nonzero while the SID designer shows its BROWSER tab
 int gui_designerbrowserpage(void);
+int gui_designersidpage(void);
 // Join an instrument scan before another SID conversion or shutdown.
 void gui_designerwaitsid(void);
 // A key press (and release) made by the program, as if the key were pressed

@@ -6194,7 +6194,7 @@ int sid_instruments_read(const char *path, int seconds, SIDINSTRUMENTS *bank, ch
       memset(&sub, 0, sizeof sub);
       sub.subtune = s;
       sub.looprow = -1;
-      int result = analysesub(&sf, &opt, clampint(seconds, 1, 1800), 0, &sub);
+      int result = analysesub(&sf, &opt, clampint(seconds, 1, SID_INSTRUMENT_SCAN_MAX_SECONDS), 0, &sub);
       if (result <= 0) { skipped++; freesub(&sub); continue; }
       if (bank->playback.multiplier < 0) bank->playback.multiplier = ratemultiplier(sub.rate);
       bank->playback.optimizepulse = bank->playback.optimizerealtime = 0;
@@ -6224,7 +6224,7 @@ int sid_instruments_read(const char *path, int seconds, SIDINSTRUMENTS *bank, ch
     }
     bank->limited = bank->count == SID_BANK_LIMIT || sf.info.songs > MAX_SONGS;
     setreport(report, reportsize, "Captured %d sounds, %ds/subtune: approximate (shared filter, sync/ring and samples may differ).%s",
-      bank->count, clampint(seconds, 1, 1800), bank->limited ? " Scan limit reached." : "");
+      bank->count, clampint(seconds, 1, SID_INSTRUMENT_SCAN_MAX_SECONDS), bank->limited ? " Scan limit reached." : "");
   }
   if (skipped) addreport(report, reportsize, " %d entries/subtunes could not be read.", skipped);
   ok = bank->count > 0;

@@ -51,17 +51,51 @@ extern "C" void gui_edithradsr(void)
   wanthr = true;
 }
 
+enum SaveChoice { SaveUnavailable = -1, SaveDocument, CancelAction, DiscardChanges };
+static const char savewarning[] = "Your changes will be lost if you don't save them.";
+
+static void savequestion(char *text, size_t size)
+{
+  const char *name = loadedsongfilename[0] ? gt_basename(loadedsongfilename) : "Untitled";
+  snprintf(text, size, "Do you want to save the changes you made in the document \"%s\"?", name);
+}
+
+static int nativesavequestion(void)
+{
+  char title[MAX_PATHNAME + 80];
+  savequestion(title, sizeof title);
+  const SDL_MessageBoxButtonData buttons[] = {
+    { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, SaveDocument, "Save" },
+    { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, CancelAction, "Cancel" },
+    { 0, DiscardChanges, "Don't Save" }
+  };
+  const SDL_MessageBoxData box = { SDL_MESSAGEBOX_INFORMATION, SDL_GetKeyboardFocus(),
+    title, savewarning, 3, buttons, NULL };
+  int choice;
+  if (SDL_ShowMessageBox(&box, &choice) < 0) return SaveUnavailable;
+  return choice == SaveDocument || choice == DiscardChanges ? choice : CancelAction;
+}
+
 extern "C" int gui_asksavechanges(int cmd, const char *path)
 {
-  if (confirmedonce)
+  if (confirmedonce && cmd == pendingcmd && !strcmp(path ? path : "", pendingpath))
   {
     confirmedonce = false;
     return 0;
   }
+  if (confirmedonce || waitingforsave || wantsave) return 1;
   if (!gui_songmodified()) return 0;
   pendingcmd = cmd;
   snprintf(pendingpath, sizeof pendingpath, "%s", path ? path : "");
-  wantsave = true;
+  switch (nativesavequestion())
+  {
+    case DiscardChanges: return 0;
+    case SaveDocument:
+      waitingforsave = true;
+      cmd_post(GTCMD_SAVE);
+      break;
+    case SaveUnavailable: wantsave = true; break;
+  }
   return 1;
 }
 
@@ -213,12 +247,10 @@ static void savedialog(void)
   {
     const char *labels[] = { "Save", "Cancel", "Don't Save" };
     char text[MAX_PATHNAME + 80];
-    const char *name = loadedsongfilename[0] ? gt_basename(loadedsongfilename) : "Untitled";
     int r;
-
-    snprintf(text, sizeof text, "Do you want to save the changes made to \"%s\"?", name);
+    savequestion(text, sizeof text);
     title(text);
-    body("Your changes will be lost if you don't save them.");
+    body(savewarning);
     r = buttons(labels, 3, 1);
     if (r == 0)
     {

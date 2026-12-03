@@ -171,6 +171,7 @@ typedef struct
 // seconds (1-1800). Non-GT players have no standard instrument directory:
 // these are observed sounds, not names/unused instruments from the source.
 // Like sid2sng_play, call serially: the analyzer has private tuning state.
+#define SID_INSTRUMENT_SCAN_MAX_SECONDS 1800
 int sid_instruments_read(const char *path, int seconds, SIDINSTRUMENTS *bank, char *report, int reportsize,
   int (*cancelled)(void *), void *user);
 void sid_instruments_free(SIDINSTRUMENTS *bank);
