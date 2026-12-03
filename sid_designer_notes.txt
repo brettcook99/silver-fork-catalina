@@ -1,0 +1,51 @@
+SID Designer updates (Discord export 1bde70f6df15)
+
+1. Orderlist minus (M0001-M0002)
+Click - after + to remove the final pattern from each of the three channel
+orderlists. One pattern is retained in each channel. Commands belonging to
+the removed tail are removed too; restart positions are kept in range.
+Patterns still referenced by another orderlist are preserved. Undo restores
+the complete change, including unreferenced pattern data that was removed.
+
+2. Instrument browser (M0003-M0004)
+Folders are on the left, instruments in the selected folder on the right.
+Ctrl+Up/Down selects folders. Click a folder to see its instruments;
+double-click to enter it and see its subfolders. Parent/Backspace goes up.
+Up/Down and Home/End select instruments and audition them. Enter or a
+double-click keeps the instrument. Ctrl+Z or leaving the page puts back an
+uncommitted preview. The bottom line shows the selected folder's full path
+(its end when too long to display). Both panes scroll independently.
+
+3. SID instrument browser (M0005-M0006)
+SID replaces EMU. Choose a folder, then a SID on the left to populate the
+instrument list on the right. Ctrl+Up/Down selects songs; Up/Down auditions
+instruments, Enter/double-click/LOAD keeps one in the current instrument
+slot. Loading is undoable and does not replace the song. MATCH SID applies
+the source clock, chip model, player speed and hard-restart settings.
+These settings affect the whole song. The directory is remembered across
+sessions; a regular SID import also updates it.
+
+Extraction runs in the background and can be interrupted by selecting
+another file or leaving the designer. REFRESH rescans the selected file.
+The scan-length control cycles through 60, 180 and 600 seconds per subtune.
+
+GoatTracker 2 SIDs use exact instrument/table recovery, including table
+loops and references inside wave commands. Instrument names and unused
+instruments were removed when the SID was packed, so they cannot be
+recovered. Exact data still needs the source playback settings; sounds that
+depend on other voices or song effects also need that context.
+
+Other players are captured and explicitly labelled APPROXIMATE. Each sound
+has its own table budget (no merging of different envelopes/programs to
+fit a song); wave programs retain up to 192 frames, pulse widths retain all
+12 bits, and observed filter/vibrato behavior is included. Capture covers
+the chosen duration of up to 32 subtunes and 512 distinct sound candidates;
+DETAILS reports limits and unreadable subtunes. A SID is executable music,
+not a standard instrument bank: register sampling, pitch quantization,
+shared filters, sync/ring modulation, changing envelopes, samples and
+nonstandard player rates can prevent a 1:1 standalone instrument match.
+
+Verification: sh src/tests/sid2sng/instruments.sh
+The regression uses the included consultant song plus an original generated
+SID fixture. It checks graph relocation, capacity failure without mutation,
+exact extraction, long wave programs, pulse/filter capture and cancellation.

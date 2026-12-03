@@ -57,6 +57,8 @@ int gui_command(int cmd);
 int gui_designeractive(void);
 // Nonzero while the SID designer shows its BROWSER tab
 int gui_designerbrowserpage(void);
+// Join an instrument scan before another SID conversion or shutdown.
+void gui_designerwaitsid(void);
 // A key press (and release) made by the program, as if the key were pressed
 // (the MIDI controller's cursor buttons). repeat = held down
 void gui_pushkey(int sym, int mod, int repeat);

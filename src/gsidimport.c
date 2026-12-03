@@ -18,6 +18,15 @@
 #define SID_MAXSIZE (0x10000 + 0x400)
 #define NUMNOTES (LASTNOTE - FIRSTNOTE + 1)
 
+// Only set for a designer scan. Normal song conversion is serialized with
+// it by the caller and never has a cancellation callback.
+static int (*instrument_cancelled)(void *) = NULL;
+static void *instrument_cancel_user;
+static int instrument_cancel(void)
+{
+  return instrument_cancelled && instrument_cancelled(instrument_cancel_user);
+}
+
 typedef struct
 {
   SIDINFO info;
@@ -1880,6 +1889,7 @@ static int runfull(C64 *c, const SIDFILE *sf, int subtune, long long end, int mu
 
     if (c->now >= nextframe)
     {
+      if (instrument_cancel()) { result = 0; goto done; }
       nextframe += c->framecycles;
       if ((mainframes) && (c->mainwrote)) (*mainframes)++;
       c->mainwrote = 0;
@@ -2190,6 +2200,7 @@ static int record(const SIDFILE *sf, int subtune, int seconds, SFRAME **framesou
 
   for (frame = 0; (frame < seconds * fps) && (ticks < maxticks); frame++)
   {
+    if (instrument_cancel()) goto fail;
     double newacc = acc + rate;
     int calls = (int)floor(newacc) - (int)floor(acc);
     acc = newacc;
@@ -5938,5 +5949,291 @@ int sid2sng_play(const char *sidpath, const char *sngpath, const SID2SNG_OPTIONS
 done:
   free(sng);
   free(buf);
+  return ok;
+}
+
+/* Instrument extraction for the designer. Keep the editor/song out of it. */
+#define SID_BANK_LIMIT 512
+#define SID_CAPTURE_FRAMES 192
+
+static int instrument_command_table(int command)
+{
+  if (command >= CMD_PORTAUP && command <= CMD_VIBRATO) return STBL;
+  if (command == CMD_SETWAVEPTR) return WTBL;
+  if (command == CMD_SETPULSEPTR) return PTBL;
+  if (command == CMD_SETFILTERPTR) return FTBL;
+  return -1;
+}
+
+static int instrument_mark(int t, int ptr, const unsigned char l[MAX_TABLES][MAX_TABLELEN],
+  const unsigned char r[MAX_TABLES][MAX_TABLELEN], unsigned char used[MAX_TABLES][MAX_TABLELEN])
+{
+  while (ptr)
+  {
+    int row = ptr - 1;
+    if (row < 0 || row >= MAX_TABLELEN) return 0;
+    if (used[t][row]) return 1;
+    used[t][row] = 1;
+    if (t == STBL) return 1;
+    if (l[t][row] == 0xff) { ptr = r[t][row]; continue; }
+    if (t == WTBL && l[t][row] >= WAVECMD && l[t][row] <= WAVELASTCMD)
+    {
+      int ct = instrument_command_table(l[t][row] - WAVECMD);
+      if (ct >= 0 && !instrument_mark(ct, r[t][row], l, r, used)) return 0;
+    }
+    ptr++;
+  }
+  return 1;
+}
+
+int sid_instrument_pack(const INSTR *instrument, const unsigned char left[MAX_TABLES][MAX_TABLELEN],
+  const unsigned char right[MAX_TABLES][MAX_TABLELEN], SIDINSTRUMENT *out)
+{
+  unsigned char used[MAX_TABLES][MAX_TABLELEN] = {{0}};
+  int map[MAX_TABLES][MAX_TABLELEN + 1] = {{0}};
+  int t, row;
+  memset(out, 0, sizeof *out);
+  for (t = 0; t < MAX_TABLES; t++)
+    if (!instrument_mark(t, instrument->ptr[t], left, right, used)) return 0;
+  out->instrument = *instrument;
+  for (t = 0; t < MAX_TABLES; t++)
+  {
+    for (row = 0; row < MAX_TABLELEN; row++)
+      if (used[t][row]) map[t][row + 1] = ++out->tablelen[t];
+    out->instrument.ptr[t] = map[t][instrument->ptr[t]];
+  }
+  for (t = 0; t < MAX_TABLES; t++) for (row = 0; row < MAX_TABLELEN; row++)
+  {
+    int to = map[t][row + 1] - 1, ct = -1;
+    if (to < 0) continue;
+    out->left[t][to] = left[t][row];
+    out->right[t][to] = right[t][row];
+    if (t != STBL && left[t][row] == 0xff) ct = t;
+    else if (t == WTBL && left[t][row] >= WAVECMD && left[t][row] <= WAVELASTCMD)
+      ct = instrument_command_table(left[t][row] - WAVECMD);
+    if (ct >= 0) out->right[t][to] = map[ct][right[t][row]];
+  }
+  return 1;
+}
+
+int sid_instrument_merge(const SIDINSTRUMENT *item, INSTR *dest,
+  unsigned char left[MAX_TABLES][MAX_TABLELEN], unsigned char right[MAX_TABLES][MAX_TABLELEN], int targetvoice)
+{
+  int start[MAX_TABLES], t, row;
+  for (t = 0; t < MAX_TABLES; t++)
+  {
+    start[t] = MAX_TABLELEN;
+    while (start[t] && !left[t][start[t]-1] && !right[t][start[t]-1]) start[t]--;
+    if (item->tablelen[t] < 0 || start[t] + item->tablelen[t] > MAX_TABLELEN) return 0;
+    if (item->instrument.ptr[t] > item->tablelen[t]) return 0;
+    for (row = 0; row < item->tablelen[t]; row++)
+    {
+      int ct = -1, l = item->left[t][row], r = item->right[t][row];
+      if (t != STBL && l == 0xff) ct = t;
+      else if (t == WTBL && l >= WAVECMD && l <= WAVELASTCMD) ct = instrument_command_table(l - WAVECMD);
+      if (ct >= 0 && r > item->tablelen[ct]) return 0;
+    }
+  }
+  *dest = item->instrument;
+  for (t = 0; t < MAX_TABLES; t++)
+  {
+    if (dest->ptr[t]) dest->ptr[t] += start[t];
+    for (row = 0; row < item->tablelen[t]; row++)
+    {
+      int l = item->left[t][row], r = item->right[t][row], ct = -1;
+      if (t != STBL && l == 0xff) ct = t;
+      else if (t == WTBL && l >= WAVECMD && l <= WAVELASTCMD) ct = instrument_command_table(l - WAVECMD);
+      if (ct >= 0 && r) r += start[ct];
+      // A captured voice's filter follows the destination voice. Preserve
+      // exact bank routing (voice = -1) and all non-routing bits.
+      if (t == FTBL && l >= 0x80 && l < 0xff && item->voice >= 0 && targetvoice >= 0 && targetvoice < MAX_CHN)
+        r = (r & 0xf0) | ((r & (1 << item->voice)) ? 1 << targetvoice : 0);
+      left[t][start[t]+row] = l;
+      right[t][start[t]+row] = r;
+    }
+  }
+  return 1;
+}
+
+void sid_instruments_free(SIDINSTRUMENTS *bank)
+{
+  free(bank->items);
+  memset(bank, 0, sizeof *bank);
+}
+
+// Full pulse precision, independent of the whole-song 12-row pulse budget.
+// A constant-delta run is encoded losslessly, otherwise use exact set rows.
+static void instrument_pulse(const SFRAME *fr, int from, int len, int voice, SIDINSTRUMENT *out)
+{
+  int at = 1, rows = 1;
+  unsigned char *l = out->left[PTBL], *r = out->right[PTBL];
+  int first = fr[from].pulse[voice];
+  l[0] = 0x80 | (first >> 8); r[0] = first & 255;
+  while (at < len && rows < MAX_TABLELEN - 1)
+  {
+    int value = fr[from+at].pulse[voice];
+    int delta = pulsedelta(value, fr[from+at-1].pulse[voice]);
+    int run = 1;
+    while (at+run < len && run < 127 && pulsedelta(fr[from+at+run].pulse[voice], fr[from+at+run-1].pulse[voice]) == delta) run++;
+    if (delta >= -128 && delta <= 127) { l[rows] = run; r[rows] = delta & 255; at += run; }
+    else { l[rows] = 0x80 | (value >> 8); r[rows] = value & 255; at++; }
+    rows++;
+  }
+  // Continue a demonstrated sweep. Static tails stop at their last width.
+  l[rows] = 0xff;
+  r[rows] = rows > 1 && l[rows-1] < 0x80 && l[rows-1] >= 4 && r[rows-1] ? rows : 0;
+  out->tablelen[PTBL] = rows + 1;
+  out->instrument.ptr[PTBL] = 1;
+}
+
+static int instrument_capture(const ASUB *sub, const ANOTE *n, SIDINSTRUMENT *out)
+{
+  unsigned char wl[SID_CAPTURE_FRAMES], wr[SID_CAPTURE_FRAMES];
+  int from = n->pstart, end = n->end, v = n->voice, len, f, loop, rows, pulse = 0;
+  double ms = 1000.0 / (50.0 * sub->rate);
+  if (n->legato || from >= sub->numticks) return 0;
+  if (!n->tied) end = audibleend(sub->fr, n, ms);
+  if (end > sub->numticks) end = sub->numticks;
+  len = clampint(end - from, 1, SID_CAPTURE_FRAMES);
+  memset(out, 0, sizeof *out);
+  out->voice = v;
+  out->subtune = sub->subtune;
+  out->instrument.ad = sub->fr[n->start].ad[v];
+  out->instrument.sr = sub->fr[n->start].sr[v];
+  out->instrument.firstwave = n->firstwave;
+  out->instrument.gatetimer = ((n->gtflags >= 0 ? n->gtflags : 0x80) & 0xc0) | 2;
+  for (f = 0; f < len; f++)
+  {
+    int t = from + f;
+    frameentry(&sub->fr[t], v, sub->rec.pn[v][t], n->base,
+      !n->shortgate || t - from + 1 < n->gateoff - n->start, 1, &wl[f], &wr[f]);
+    if (wl[f] >= 0x10 && wl[f] < WAVESILENT && (wl[f] & 0x40)) pulse = 1;
+  }
+  rows = findloop(wl, wr, len, &loop);
+  memcpy(out->left[WTBL], wl, rows);
+  memcpy(out->right[WTBL], wr, rows);
+  // Do not reset a detected vibrato on every wavetable tick.
+  for (f = 1; f < rows; f++)
+    if (wr[f] < 0x80 && wr[f] == wr[f-1] && (loop != f || wr[rows-1] == wr[f])) out->right[WTBL][f] = 0x80;
+  out->left[WTBL][rows] = 0xff;
+  out->right[WTBL][rows] = loop >= 0 ? loop + 1 : 0;
+  out->tablelen[WTBL] = rows + 1;
+  out->instrument.ptr[WTBL] = 1;
+  if (pulse) instrument_pulse(sub->fr, from, len, v, out);
+  if (sub->fr[from].resfilt & (1 << v))
+  {
+    FPROG filter;
+    filterprogram(sub->fr, from, end, &filter);
+    memcpy(out->left[FTBL], filter.l, filter.len);
+    memcpy(out->right[FTBL], filter.r, filter.len);
+    out->tablelen[FTBL] = filter.len;
+    out->instrument.ptr[FTBL] = 1;
+  }
+  if (n->vibdelay)
+  {
+    out->instrument.vibdelay = n->vibdelay;
+    out->instrument.ptr[STBL] = 1;
+    out->tablelen[STBL] = 1;
+    out->left[STBL][0] = n->vibleft;
+    out->right[STBL][0] = n->vibright;
+  }
+  return 1;
+}
+
+int sid_instruments_read(const char *path, int seconds, SIDINSTRUMENTS *bank, char *report, int reportsize,
+  int (*cancelled)(void *), void *user)
+{
+  SIDFILE sf;
+  SNGDATA *song = NULL;
+  unsigned char *buf;
+  long size;
+  int ok = 0, s, i, j, skipped = 0;
+  char exactreport[256];
+  sid_instruments_free(bank);
+  buf = readfile(path, &size);
+  if (!buf) { setreport(report, reportsize, "Could not read the SID file"); return 0; }
+  instrument_cancelled = cancelled;
+  instrument_cancel_user = user;
+  if (!parsesid(buf, size, &sf, report, reportsize)) goto done;
+  bank->info = sf.info;
+  bank->playback.multiplier = bank->playback.adparam = -1;
+  bank->playback.optimizepulse = bank->playback.optimizerealtime = -1;
+  bank->playback.basepitch = -1;
+  bank->playback.ntsc = sf.info.clock == 2;
+  bank->items = (SIDINSTRUMENT *)calloc(SID_BANK_LIMIT, sizeof(SIDINSTRUMENT));
+  song = sngdata_alloc();
+  if (!bank->items || !song) { setreport(report, reportsize, "Out of memory"); goto done; }
+  if (exactconvert(&sf, song, &bank->playback, exactreport, sizeof exactreport))
+  {
+    bank->exact = 1;
+    for (i = 1; i <= song->numinstr; i++)
+    {
+      SIDINSTRUMENT *item = &bank->items[bank->count];
+      if (!sid_instrument_pack(&song->instr[i], song->ltable, song->rtable, item)) { skipped++; continue; }
+      item->voice = -1;
+      snprintf(item->instrument.name, MAX_INSTRNAMELEN, "SID INSTR %02X", i);
+      bank->count++;
+    }
+    setreport(report, reportsize, "Exact GoatTracker data: %d instruments. Original names are not stored in SID files.", bank->count);
+  }
+  else
+  {
+    SID2SNG_OPTIONS opt;
+    sid2sng_defaults(&opt);
+    opt.loops = 0;
+    bank->playback.multiplier = bank->playback.adparam = -1;
+    bank->playback.optimizepulse = bank->playback.optimizerealtime = 0;
+    bank->playback.basepitch = 0;
+    bank->playback.ntsc = sf.info.clock == 2;
+    clockhz = PAL_CLOCK;
+    settuning(0.0);
+    for (s = 1; s <= sf.info.songs && s <= MAX_SONGS && bank->count < SID_BANK_LIMIT; s++)
+    {
+      if (instrument_cancel()) goto done;
+      ASUB sub;
+      memset(&sub, 0, sizeof sub);
+      sub.subtune = s;
+      sub.looprow = -1;
+      int result = analysesub(&sf, &opt, clampint(seconds, 1, 1800), 0, &sub);
+      if (result <= 0) { skipped++; freesub(&sub); continue; }
+      if (bank->playback.multiplier < 0) bank->playback.multiplier = ratemultiplier(sub.rate);
+      bank->playback.optimizepulse = bank->playback.optimizerealtime = 0;
+      for (i = 0; i < sub.numnotes && bank->count < SID_BANK_LIMIT; i++)
+      {
+        if (instrument_cancel()) { freesub(&sub); goto done; }
+        SIDINSTRUMENT candidate;
+        if (!instrument_capture(&sub, &sub.notes[i], &candidate)) continue;
+        if (sub.notes[i].hradsr >= 0 && bank->playback.adparam < 0) bank->playback.adparam = sub.notes[i].hradsr;
+        // Never merge different ADSR, wave, pulse, filter or vibrato data
+        // just to fit a song. Identical sounds across subtunes share a row.
+        for (j = 0; j < bank->count; j++)
+        {
+          SIDINSTRUMENT *old = &bank->items[j];
+          INSTR named = old->instrument;
+          memset(named.name, 0, sizeof named.name);
+          if (!memcmp(&named, &candidate.instrument, sizeof named) &&
+            !memcmp(old->tablelen, candidate.tablelen, sizeof old->tablelen) &&
+            !memcmp(old->left, candidate.left, sizeof old->left) && !memcmp(old->right, candidate.right, sizeof old->right) &&
+            (!candidate.instrument.ptr[FTBL] || old->voice == candidate.voice)) break;
+        }
+        if (j < bank->count) continue;
+        snprintf(candidate.instrument.name, MAX_INSTRNAMELEN, "%s %03d", wavename(candidate.left[WTBL][0]), bank->count + 1);
+        bank->items[bank->count++] = candidate;
+      }
+      freesub(&sub);
+    }
+    bank->limited = bank->count == SID_BANK_LIMIT || sf.info.songs > MAX_SONGS;
+    setreport(report, reportsize, "Captured %d sounds, %ds/subtune: approximate (shared filter, sync/ring and samples may differ).%s",
+      bank->count, clampint(seconds, 1, 1800), bank->limited ? " Scan limit reached." : "");
+  }
+  if (skipped) addreport(report, reportsize, " %d entries/subtunes could not be read.", skipped);
+  ok = bank->count > 0;
+  if (!ok) setreport(report, reportsize, "No playable instruments found in this SID");
+done:
+  instrument_cancelled = NULL;
+  instrument_cancel_user = NULL;
+  free(song);
+  free(buf);
+  if (!ok) sid_instruments_free(bank);
   return ok;
 }

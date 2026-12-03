@@ -20,6 +20,7 @@ static char timechar[] = {':', ' '};
 // The "+" after the orderlist's title: a click adds a row of new patterns
 // (see orderlistaddrow())
 #define ORDERPLUSX (RX + 35)
+#define ORDERMINUSX (ORDERPLUSX + 2)
 
 // The effects panel, between the patterns and the orderlist (its texts
 // centered on the line between columns FXCENTER - 1 and FXCENTER):
@@ -1280,6 +1281,7 @@ void retro_printstatus(void)
   sprintf(textbuffer, "CHN ORDERLIST (SUBTUNE %02X, POS %02X)", editorInfo.esnum, editorInfo.eseditpos);
   printtext(RX, 2, CTITLE, textbuffer);
   printtext(ORDERPLUSX, 2, CEDIT, "+");
+  printtext(ORDERMINUSX, 2, CEDIT, "-");
   for (c = 0; c < MAX_CHN; c++)
   {
     sprintf(textbuffer, " %d ", c+1);
@@ -2146,6 +2148,7 @@ void retro_mousecommands(void)
     if (mouseb & MOUSEB_RIGHT) prevsong();
   }
   if ((!prevmouseb) && (mouseb == MOUSEB_LEFT) && (mousey == 2) && (mousex == ORDERPLUSX)) orderlistaddrow();
+  if ((!prevmouseb) && (mouseb == MOUSEB_LEFT) && (mousey == 2) && (mousex == ORDERMINUSX)) orderlistremoverow();
 
   // Instrument editpos & instrument number selection
   if ((mousey >= 8) && (mousey <= 12) && (mousex >= RX + 16) && (mousex <= RX + 17))

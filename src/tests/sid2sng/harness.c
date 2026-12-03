@@ -6,6 +6,10 @@
 #include <sys/stat.h>
 #include <math.h>
 
+#ifdef __WIN32__
+FILE *STDOUT, *STDERR;
+#endif
+
 EDITOR_INFO editorInfo;
 INSTR instr[MAX_INSTR];
 unsigned char ltable[MAX_TABLES][MAX_TABLELEN];
@@ -238,6 +242,10 @@ static int loadsng(const char *name)
 
 int main(int argc, char **argv)
 {
+#ifdef __WIN32__
+  STDOUT = stdout;
+  STDERR = stderr;
+#endif
   int c;
   char *s;
 

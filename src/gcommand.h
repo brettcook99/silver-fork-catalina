@@ -114,6 +114,7 @@ enum
   GTCMD_EXPORTMOD,        // The song as a ProTracker module
   GTCMD_SELECTALLCHN,     // Mark all three channels (CMD+SHIFT+A)
 
+  GTCMD_SIDBROWSEFOLDER,  // Designer's SID song directory
   GTCMD_COUNT
 };
 

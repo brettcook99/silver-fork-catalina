@@ -33,6 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Test SID instrument extraction
+        run: sh src/tests/sid2sng/instruments.sh
+
       - name: Get SDL2 and JUCE
         run: |
           set -euo pipefail
