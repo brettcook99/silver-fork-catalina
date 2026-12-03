@@ -80,7 +80,7 @@ int patch_setvibrato(int ins, int l, int r);
 
 // What the player does with the pulse and filter parts, frame by frame (for
 // the graphs): out gets the pulse width (0-FFF) or cutoff (0-FF), rowat the
-// row being run (-1 when stopped)
+// last row that set or swept the value (-1 until one runs)
 void patch_simpulse(int ins, int frames, unsigned short *out, int *rowat);
 void patch_simfilter(int ins, int frames, unsigned char *out, int *rowat);
 

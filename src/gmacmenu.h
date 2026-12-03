@@ -12,6 +12,8 @@ extern "C" {
 #endif
 // Adds the menus to the menu bar. Call after the window is open
 void macmenu_init(void);
+int mac_centeredsave(const char *title, const char *message);
+void mac_generalpreferences(void);
 // Tells the menus whether record (edit) mode and follow playback are on, to
 // show check marks
 void macmenu_setstate(int record, int follow);

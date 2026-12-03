@@ -428,6 +428,7 @@ void patch_simpulse(int ins, int frames, unsigned short *out, int *rowat)
   int ptr = instr[ins].ptr[PTBL];
   int time = 0;
   int guard;
+  int valuerow = -1;
   unsigned pulse = 0;
   int f;
 
@@ -446,6 +447,7 @@ void patch_simpulse(int ins, int frames, unsigned short *out, int *rowat)
         {
           if (ltable[PTBL][ptr - 1] >= 0x80)
           {
+            valuerow = ptr - 1;
             pulse = ((ltable[PTBL][ptr - 1] & 0xf) << 8) | rtable[PTBL][ptr - 1];
             ptr++;
           }
@@ -454,6 +456,7 @@ void patch_simpulse(int ins, int frames, unsigned short *out, int *rowat)
         if (time)
         {
           unsigned char speed = rtable[PTBL][ptr - 1];
+          valuerow = ptr - 1;
           if (speed < 0x80) pulse += speed;
           else pulse += speed - 0x100;
           pulse &= 0xfff;
@@ -465,7 +468,7 @@ void patch_simpulse(int ins, int frames, unsigned short *out, int *rowat)
     }
     else ptr = 0;
     out[f] = (unsigned short)pulse;
-    if (rowat) rowat[f] = ptr ? ptr - 1 : -1;
+    if (rowat) rowat[f] = valuerow;
   }
 }
 
@@ -474,6 +477,7 @@ void patch_simfilter(int ins, int frames, unsigned char *out, int *rowat)
   int ptr = instr[ins].ptr[FTBL];
   int time = 0;
   int guard;
+  int valuerow = -1;
   unsigned char cutoff = 0;
   int f;
 
@@ -494,6 +498,7 @@ void patch_simfilter(int ins, int frames, unsigned char *out, int *rowat)
             ptr++;
             if ((ptr <= MAX_TABLELEN) && (ltable[FTBL][ptr - 1] == 0x00))
             {
+              valuerow = ptr - 1;
               cutoff = rtable[FTBL][ptr - 1];
               ptr++;
             }
@@ -503,6 +508,7 @@ void patch_simfilter(int ins, int frames, unsigned char *out, int *rowat)
             if (ltable[FTBL][ptr - 1]) time = ltable[FTBL][ptr - 1];
             else
             {
+              valuerow = ptr - 1;
               cutoff = rtable[FTBL][ptr - 1];
               ptr++;
             }
@@ -510,6 +516,7 @@ void patch_simfilter(int ins, int frames, unsigned char *out, int *rowat)
         }
         if ((time) && (ptr <= MAX_TABLELEN))
         {
+          valuerow = ptr - 1;
           cutoff = (unsigned char)(cutoff + rtable[FTBL][ptr - 1]);
           time--;
           if (!time) ptr++;
@@ -519,7 +526,7 @@ void patch_simfilter(int ins, int frames, unsigned char *out, int *rowat)
     }
     else ptr = 0;
     out[f] = cutoff;
-    if (rowat) rowat[f] = ptr ? ptr - 1 : -1;
+    if (rowat) rowat[f] = valuerow;
   }
 }
 

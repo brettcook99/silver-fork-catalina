@@ -64,6 +64,9 @@ static int nativesavequestion(void)
 {
   char title[MAX_PATHNAME + 80];
   savequestion(title, sizeof title);
+#ifdef __APPLE__
+  return mac_centeredsave(title, savewarning);
+#else
   const SDL_MessageBoxButtonData buttons[] = {
     { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, SaveDocument, "Save" },
     { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, CancelAction, "Cancel" },
@@ -74,6 +77,7 @@ static int nativesavequestion(void)
   int choice;
   if (SDL_ShowMessageBox(&box, &choice) < 0) return SaveUnavailable;
   return choice == SaveDocument || choice == DiscardChanges ? choice : CancelAction;
+#endif
 }
 
 extern "C" int gui_asksavechanges(int cmd, const char *path)
@@ -975,7 +979,11 @@ static bool wantpreferences = false;
 
 void gui::openpreferences(void)
 {
+#ifdef __APPLE__
+  mac_generalpreferences();
+#else
   wantpreferences = true;
+#endif
 }
 
 static const unsigned prefrates[] = { 44100, 48000 };

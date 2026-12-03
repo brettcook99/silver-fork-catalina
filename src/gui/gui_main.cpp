@@ -295,6 +295,7 @@ extern "C" int gui_init(void)
   if (initted) return 1;
 
   initconfigdir();
+  restorebrowserlocation();
   loadrecent();
 
   SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "1");

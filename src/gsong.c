@@ -930,7 +930,7 @@ void loadsong(void)
   }
 }
 
-void loadinstrument(void)
+int loadinstrument(void)
 {
   char ident[4];
   FILE *handle;
@@ -941,8 +941,14 @@ void loadinstrument(void)
   handle = fopen(instrfilename, "rb");
   if (handle)
   {
+    if (fread(ident, 1, 4, handle) != 4 || memcmp(ident, "GTI", 3) ||
+        !ident[3] || !strchr("!2345", ident[3]))
+    {
+      fclose(handle);
+      return 0;
+    }
     stopsong();
-    fread(ident, 4, 1, handle);
+    resetinstrumentfilter();
 
     if ((!memcmp(ident, "GTI3", 4)) || (!memcmp(ident, "GTI4", 4)) || (!memcmp(ident, "GTI5", 4)))
     {
@@ -1309,7 +1315,9 @@ void loadinstrument(void)
       }
       if (!instr[editorInfo.einum].firstwave) instr[editorInfo.einum].gatetimer |= 0x40;
     }
+    return 1;
   }
+  return 0;
 }
 
 void clearsong(int cs, int cp, int ci, int ct, int cn)
