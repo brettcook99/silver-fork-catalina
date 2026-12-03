@@ -393,6 +393,7 @@ int main(int argc, char **argv)
 	// opened or a plugin state restored brings its own)
 	editorInfo.ntsc = 0;
 	editorInfo.multiplier = 1;
+	stepsize = 4;
 
 	// Init pathnames. The file dialogs start in the folders used last time
 	initpaths();
@@ -3297,6 +3298,7 @@ static void newsong(void)
 
 	stopsong();
 	if (resomode > 1) resoapply(1);
+	stepsize = 4;
 	editorInfo.ntsc = 0;
 	editorInfo.multiplier = 1;
 	if (ntsc) do_sound_init();
