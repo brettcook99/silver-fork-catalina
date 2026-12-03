@@ -124,6 +124,7 @@ int isplaying(void);
 int playstarting(void);
 // The filtertable row the player runs next (1-based, 0 = stopped)
 int playfilterptr(void);
+void resetinstrumentfilter(void);
 void playroutine(void);
 
 // Runs subtune num from its start without sound (MIDI export), until every

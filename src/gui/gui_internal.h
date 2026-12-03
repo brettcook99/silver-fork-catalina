@@ -147,6 +147,7 @@ namespace gui
   // like a C64 screen. designerwanted() tells whether it is to be drawn this
   // frame (it is not drawn over a classic full-screen dialog)
   extern bool showdesigner;
+  void restorebrowserlocation(void);
   void opendesigner(void);
   void closedesigner(void);
   bool designerwanted(int textscreen);

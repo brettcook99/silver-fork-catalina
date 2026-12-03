@@ -13,7 +13,7 @@ LIBS+=`$(SDLCONFIG) --libs`
 # MIDI input uses CoreMIDI on macOS; the menu bar and file panels Cocoa
 ifeq ($(shell uname -s),Darwin)
 LIBS+=-framework CoreMIDI -framework CoreFoundation -framework Cocoa
-MACOBJ=gmacmenu.o gmacfile.o
+MACOBJ=gmacmenu.o gmacfile.o gmacdialogs.o
 endif
 
 include makefile.common
@@ -22,6 +22,9 @@ ifeq ($(shell uname -s),Darwin)
 gmacmenu.o: gmacmenu.m gmacmenu.h gcommand.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-gmacfile.o: gmacfile.m gmacfile.h
+gmacdialogs.o: gmacdialogs.m gmacdialogs.h
+	$(CC) $(CFLAGS) -fobjc-arc -c -o $@ $<
+
+gmacfile.o: gmacfile.m gmacfile.h gmacdialogs.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 endif

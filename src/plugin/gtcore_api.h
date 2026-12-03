@@ -30,7 +30,7 @@ extern "C" {
 #define GTCORE_EXPORT __attribute__((visibility("default")))
 #endif
 
-enum { GTDIALOG_SAVE_CHANGES = 3 };
+enum { GTDIALOG_SAVE_CHANGES = 3, GTDIALOG_PREFERENCES };
 
 typedef struct
 {

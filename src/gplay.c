@@ -352,6 +352,17 @@ void mutechannel(int chnnum)
   chn[chnnum].mute ^= 1;
 }
 
+// The SID filter belongs to the chip, so loading a different instrument
+// must also retire the previous instrument's running filter program.
+void resetinstrumentfilter(void)
+{
+  sound_lockplayer();
+  filterptr = filtertime = filtertype = filterctrl = filtercutoff = 0;
+  sidreg[0x15] = sidreg[0x16] = sidreg[0x17] = 0;
+  sidreg[0x18] = masterfader;
+  sound_unlockplayer();
+}
+
 int playfilterptr(void)
 {
   return filterptr;

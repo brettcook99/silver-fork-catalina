@@ -3,6 +3,8 @@
 #import <Cocoa/Cocoa.h>
 #include <string.h>
 #include "gmacfile.h"
+#import "gmacdialogs.h"
+#include "goattrk2.h"
 
 // "sng;sid" -> @[@"sng", @"sid"], or nil for any file
 static NSArray *extensionlist(const char *exts)
@@ -119,5 +121,78 @@ int macfile_save(const char *title, const char *ext, const char *suggestedname, 
     restorewindow(window);
     if (result != NSModalResponseOK) return 0;
     return copypath([panel URL], path, pathsize);
+  }
+}
+
+static NSInteger runtrackerpanel(GTSilverDialogController *panel)
+{
+  NSWindow *owner = NSApp.mainWindow ?: NSApp.keyWindow;
+  __block NSInteger result = 1;
+  [panel showOver:owner.contentView completion:^(NSInteger choice) {
+    result = choice;
+    [NSApp stopModal];
+  }];
+  [NSApp runModalForWindow:panel.window];
+  restorewindow(owner);
+  return result;
+}
+
+int mac_centeredsave(const char *title, const char *message)
+{
+  @autoreleasepool {
+    return (int)runtrackerpanel([GTSilverDialogController
+      saveQuestion:[NSString stringWithUTF8String:title] warning:[NSString stringWithUTF8String:message]
+      icon:NSApp.applicationIconImage]);
+  }
+}
+
+static NSString *outputlatency(BOOL opened)
+{
+  if (!snd_sndinitted || !snd_mixrate) return @"No audio output";
+  return [NSString stringWithFormat:@"%.1f ms (buffer)%@", 1000.0 * snd_obtainedsamples / snd_mixrate,
+          opened ? @"" : @" - fallback output"];
+}
+
+void mac_generalpreferences(void)
+{
+  @autoreleasepool {
+    NSMutableArray *audio = [NSMutableArray arrayWithObject:@"System default"];
+    NSMutableArray *midi = [NSMutableArray array];
+    for (int i = 0; i < SDL_GetNumAudioDevices(0); i++) {
+      const char *name = SDL_GetAudioDeviceName(i, 0);
+      if (name) [audio addObject:[NSString stringWithUTF8String:name]];
+    }
+    char names[32][MIDI_DEVICENAMELEN];
+    int count = midi_listdevices(names, 32);
+    for (int i = 0; i < count; i++) [midi addObject:[NSString stringWithUTF8String:names[i]]];
+
+    __block GTSilverDialogController *panel = nil;
+    panel = [GTSilverDialogController preferencesWithIcon:NSApp.applicationIconImage
+      devices:audio device:audiodevice[0] ? [NSString stringWithUTF8String:audiodevice] : @"System default"
+      rate:mr buffer:audiobuffer midiDevices:midi
+      input:midi_inputdevice[0] ? [NSString stringWithUTF8String:midi_inputdevice] : @"All devices"
+      controller:midi_controllerdevice[0] ? [NSString stringWithUTF8String:midi_controllerdevice] : @"None"
+      hosted:NO change:^(GTPreference pref, NSString *value) {
+        switch (pref) {
+          case GTPrefDevice:
+            SDL_strlcpy(audiodevice, [value isEqualToString:@"System default"] ? "" : value.UTF8String, MAX_PATHNAME);
+            break;
+          case GTPrefRate: mr = (unsigned)value.integerValue; break;
+          case GTPrefBuffer: audiobuffer = (unsigned)value.integerValue; break;
+          case GTPrefInput:
+            SDL_strlcpy(midi_inputdevice, [value isEqualToString:@"All devices"] ? "" : value.UTF8String, MIDI_DEVICENAMELEN);
+            midi_setdevices();
+            savemididevices();
+            return;
+          case GTPrefController:
+            SDL_strlcpy(midi_controllerdevice, [value isEqualToString:@"None"] ? "" : value.UTF8String, MIDI_DEVICENAMELEN);
+            midi_setdevices();
+            savemididevices();
+            return;
+        }
+        [panel setOutputLatency:outputlatency(reopenaudio() != 0)];
+      }];
+    [panel setOutputLatency:outputlatency(YES)];
+    runtrackerpanel(panel);
   }
 }

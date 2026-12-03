@@ -278,7 +278,11 @@ int gt_loadinstrument(const char *path, int slot)
 
   editorInfo.einum = slot;
   strcpy(instrfilename, path);
-  loadinstrument();
+  if (!loadinstrument())
+  {
+    gui_alert("Could not load the instrument", path);
+    return 0;
+  }
   {
     char dir[MAX_PATHNAME];
     gt_dirname(path, dir, MAX_PATHNAME);

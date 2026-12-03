@@ -81,6 +81,8 @@ static int nativesavequestion(void)
   if (result && !strcmp(answer, "save")) return SaveDocument;
   if (result && !strcmp(answer, "discard")) return DiscardChanges;
   return CancelAction;
+#elif defined(__APPLE__)
+  return mac_centeredsave(title, savewarning);
 #else
   const SDL_MessageBoxButtonData buttons[] = {
     { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, SaveDocument, "Save" },
@@ -912,7 +914,7 @@ static void viewmenu(void)
     ImGui::Separator();
     if (ImGui::MenuItem("Gradient Background", NULL, retrogradient != 0)) cmd_post(GTCMD_RETROGRADIENT);
     if (ImGui::MenuItem("Meter Colors...")) cmd_post(GTCMD_METERCOLORS);
-#ifndef GT_PLUGIN
+#if !defined(GT_PLUGIN) || defined(__APPLE__)
     ImGui::Separator();
     if (ImGui::MenuItem("Preferences...")) cmd_post(GTCMD_PREFERENCES);
 #endif
@@ -994,7 +996,11 @@ static bool wantpreferences = false;
 
 void gui::openpreferences(void)
 {
+#ifdef __APPLE__
+  mac_generalpreferences();
+#else
   wantpreferences = true;
+#endif
 }
 
 static const unsigned prefrates[] = { 44100, 48000 };
@@ -1195,6 +1201,20 @@ static void preferencesdialog(void)
 #else
 void gui::openpreferences(void)
 {
+#ifdef __APPLE__
+  char devices[32][MIDI_DEVICENAMELEN];
+  char names[32 * (MIDI_DEVICENAMELEN + 1)] = "";
+  const int count = midi_listdevices(devices, 32);
+  for (int i = 0; i < count; ++i)
+  {
+    if (i) SDL_strlcat(names, "\n", sizeof names);
+    SDL_strlcat(names, devices[i], sizeof names);
+  }
+  char answer[MIDI_DEVICENAMELEN + 1];
+  if (gtplugin_filedialog(GTDIALOG_PREFERENCES, "General", midi_sidcontroller, names, answer, sizeof answer) > 0 &&
+      answer[0] == '+')
+    SDL_strlcpy(midi_sidcontroller, answer + 1, sizeof midi_sidcontroller);
+#endif
 }
 #endif
 
@@ -1671,6 +1691,10 @@ static void filemenu(void)
       case 4:
       fmitem("Undo", MENUCMD "+Z", GTCMD_UNDO, undoCanUndo() != 0);
       fmitem("Redo", MENUCMD "+SHIFT+Z", GTCMD_REDO, undoCanRedo() != 0);
+#ifdef __APPLE__
+      ImGui::Separator();
+      fmitem("Preferences...", NULL, GTCMD_PREFERENCES);
+#endif
       break;
 
       default:

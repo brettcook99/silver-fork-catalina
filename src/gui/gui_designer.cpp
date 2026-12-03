@@ -18,6 +18,9 @@
 // or editing in the tracker.
 
 #include "gui_c64.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 extern "C" {
 #include "../gpatch.h"
@@ -90,7 +93,7 @@ enum
   ID_HEADER = 1, ID_TABS, ID_OSC1, ID_OSC2, ID_OSC3, ID_FILTER, ID_SEQHEAD,
   ID_STEP, ID_KIND, ID_BITS0, ID_BITS7 = ID_BITS0 + 7, ID_NOTE, ID_LANE, ID_FIX, ID_LOOP,
   ID_SEQBTN, ID_LISTNUM, ID_LISTKIND, ID_LISTA, ID_LISTB, ID_LISTC, ID_LISTD, ID_LISTE, ID_LISTF,
-  ID_LISTG, ID_LISTH, ID_SWEEP, ID_SID, ID_BROWSER
+  ID_LISTG, ID_LISTH, ID_SWEEP, ID_SID, ID_BROWSER, ID_GRAPH
 };
 
 static int page = PAGE_PATCH;
@@ -101,10 +104,14 @@ static int seqosc = 0;                // Oscillator on the WAVE and PULSE pages
 static int savededitmode = EDIT_INSTRUMENT;
 static bool drawnlastframe = false;
 
-static int heldnote = 0;
-static int heldsource = SRC_NONE;
-static int heldkey = 0;
-static bool heldvoice[PATCH_OSC];
+struct HeldVoice
+{
+  int source, key;
+  Uint64 order;
+};
+static HeldVoice held[PATCH_OSC];
+static int polyphony = 1;
+static Uint64 noteorder;
 
 static bool nameedit = false;
 static char namebuf[MAX_INSTRNAMELEN + 1];
@@ -391,7 +398,7 @@ static void removeparts(int ins)
   }
 }
 
-static void noteoff(int source, int key);
+static void releasevoices(void);
 
 // CLEAR: the patch becomes an init patch, a plain sound to start from: one
 // oscillator (the patch's first instrument) playing a sawtooth with full
@@ -406,7 +413,7 @@ static void initpatch(void)
 
   if (first < 0) return;
   if (nameedit) nameedit = false;
-  if (heldnote) noteoff(heldsource, heldkey);
+  releasevoices();
   openedit();
   ins = osc[first];
   for (k = 0; k < PATCH_OSC; k++)
@@ -461,35 +468,50 @@ static void commitname(void)
  * Playing notes: the whole patch, oscillator n on voice n
  */
 
-static void noteon(int note, int source, int key)
+static void releasevoice(int v)
 {
-  int k;
+  if (held[v].source) releasenote(v);
+  held[v] = {};
+}
 
-  if ((note < FIRSTNOTE) || (note > LASTNOTE)) return;
-  bindpatch();
-  heldnote = note;
-  heldsource = source;
-  heldkey = key;
-  for (k = 0; k < PATCH_OSC; k++)
-  {
-    heldvoice[k] = (osc[k] != 0) && (!muted(k));
-    if (heldvoice[k]) playtestnote(note, osc[k], k);
-  }
+static void releasevoices(void)
+{
+  for (int v = 0; v < PATCH_OSC; ++v) releasevoice(v);
 }
 
 static void noteoff(int source, int key)
 {
-  int k;
+  for (int v = 0; v < PATCH_OSC; ++v)
+    if (held[v].source == source && held[v].key == key) releasevoice(v);
+}
 
-  if ((!heldnote) || (heldsource != source)) return;
-  if ((source == SRC_KEY) && (key != heldkey)) return;
-  for (k = 0; k < PATCH_OSC; k++)
+static void soundvoice(int v, int note, int ins, int source, int key)
+{
+  held[v] = { source, key, ++noteorder };
+  playtestnote(note, ins, v);
+}
+
+static void noteon(int note, int source, int key)
+{
+  if (note < FIRSTNOTE || note > LASTNOTE) return;
+  bindpatch();
+  noteoff(SRC_PREVIEW, 0);
+  if (polyphony == 1)
   {
-    if (heldvoice[k]) releasenote(k);
-    heldvoice[k] = false;
+    releasevoices();
+    for (int v = 0; v < PATCH_OSC; ++v)
+      if (osc[v] && !muted(v)) soundvoice(v, note, osc[v], source, key);
+    return;
   }
-  heldnote = 0;
-  heldsource = SRC_NONE;
+  // One copy of the selected instrument per key on the three-voice SID.
+  int voice = -1;
+  for (int v = 0; v < polyphony; ++v)
+  {
+    if (chn[v].mute) continue;
+    if (held[v].source == source && held[v].key == key) { voice = v; break; }
+    if (voice < 0 || held[v].order < held[voice].order) voice = v;
+  }
+  if (voice >= 0) soundvoice(voice, note, editorInfo.einum, source, key);
 }
 
 /*
@@ -860,22 +882,11 @@ static void drawheader(void)
   }
   if (button(WID(ID_HEADER, 3), 55, HEADER_Y + 2, ">", false, WHITE, "NEXT PATCH (INSTRUMENT AFTER THIS ONE)")) steppatch(1);
 
-  // Octave, file commands
-  print(59, HEADER_Y + 1, "OCTAVE", LIGHTBLUE);
-  if (button(WID(ID_HEADER, 4), 67, HEADER_Y + 1, "<", false, WHITE, "OCTAVE DOWN (PAGE DOWN)"))
-  {
-    if (editorInfo.epoctave > 0) editorInfo.epoctave--;
-  }
-  printfmt(69, HEADER_Y + 1, WHITE, "%d", editorInfo.epoctave);
-  if (button(WID(ID_HEADER, 5), 71, HEADER_Y + 1, ">", false, WHITE, "OCTAVE UP (PAGE UP)"))
-  {
-    if (editorInfo.epoctave < 7) editorInfo.epoctave++;
-  }
-  if (button(WID(ID_HEADER, 6), 59, HEADER_Y + 3, "LOAD", false, WHITE, "LOAD AN INSTRUMENT INTO THE FIRST OSCILLATOR"))
+  if (button(WID(ID_HEADER, 6), 60, HEADER_Y + 2, "LOAD", false, WHITE, "LOAD AN INSTRUMENT INTO THE FIRST OSCILLATOR"))
     cmd_post(GTCMD_LOADINSTR);
-  if (button(WID(ID_HEADER, 7), 65, HEADER_Y + 3, "SAVE", false, WHITE, "SAVE THE FIRST OSCILLATOR'S INSTRUMENT"))
+  if (button(WID(ID_HEADER, 7), 66, HEADER_Y + 2, "SAVE", false, WHITE, "SAVE THE FIRST OSCILLATOR'S INSTRUMENT"))
     cmd_post(GTCMD_SAVEINSTR);
-  if (button(WID(ID_HEADER, 8), 71, HEADER_Y + 3, "CLEAR", false, WHITE, "CLEAR TO AN INIT PATCH: ONE PLAIN OSCILLATOR (CTRL+Z UNDOES)"))
+  if (button(WID(ID_HEADER, 8), 72, HEADER_Y + 2, "CLEAR", false, WHITE, "CLEAR TO AN INIT PATCH: ONE PLAIN OSCILLATOR (CTRL+Z UNDOES)"))
     initpatch();
 }
 
@@ -896,7 +907,6 @@ static void drawlogo(void)
   ImVec2 s0 = c64::screenmin();
   float cell = c64::charsize();
   float fb = io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : 1.0f;
-  const char *text = "SID Designer";
   float pixel, width;
   ImVec2 pos;
   int r;
@@ -908,14 +918,16 @@ static void drawlogo(void)
     dl->AddRectFilled(ImVec2(s0.x + cell * 12.0f, y), ImVec2(s0.x + cell * 22.0f, y + cell * 0.5f), rainbow[r]);
   }
 
-  // Font pixels of whole screen pixels, filling columns 0-10 (fractions only
-  // when whole ones would not fit)
-  pixel = floorf(cell * 11.0f / retrotextwidth(text, 1.0f) * fb + 0.5f) / fb;
-  if (retrotextwidth(text, pixel) > cell * 11.0f) pixel = cell * 11.0f / retrotextwidth(text, 1.0f);
+  const char *lines[] = { "SID", "Designer" };
+  pixel = floorf(cell * 11.0f / retrotextwidth("SID Designer", 1.0f) * fb + 0.5f) / fb;
   if (pixel < 1.0f / fb) pixel = 1.0f / fb;
-  width = retrotextwidth(text, pixel);
-  pos = ImVec2(floorf((s0.x + cell * 11.0f - width) * fb) / fb, floorf((s0.y + cell * (HEADER_Y + 2.5f) - pixel * 7.5f) * fb) / fb);
-  drawretrotext(dl, pos, pixel, pixel, IM_COL32(255, 255, 255, 255), text);
+  for (int i = 0; i < 2; ++i)
+  {
+    width = retrotextwidth(lines[i], pixel);
+    pos.x = floorf((s0.x + cell * 6.0f - width * 0.5f) * fb) / fb;
+    pos.y = floorf((s0.y + cell * (HEADER_Y + 1.5f + i * 2) - pixel * 7.5f) * fb) / fb;
+    drawretrotext(dl, pos, pixel, pixel, IM_COL32_WHITE, lines[i]);
+  }
 }
 
 static void drawtabs(void)
@@ -936,11 +948,30 @@ static void drawtabs(void)
 
 // The bottom line: what the control under the pointer (or with the keyboard
 // focus) does, a status message, or the keys
+static void drawvoices(void)
+{
+  const int x = COLS - 9;
+  char label[12];
+  snprintf(label, sizeof label, "%02d VOICES", polyphony);
+  bool clicked = button(WID(ID_HEADER, 9), x, HINT_Y, label, false, WHITE,
+    "AUDITION POLYPHONY: CLICK TO CYCLE, OR USE THE WHEEL");
+  int count = polyphony;
+  if (clicked) count = polyphony % PATCH_OSC + 1;
+  if (over(x, HINT_Y, 9, 1) && in.wheel)
+    count = clampint(polyphony + (in.wheel > 0 ? 1 : -1), 1, PATCH_OSC);
+  if (count != polyphony)
+  {
+    releasevoices();
+    polyphony = count;
+  }
+  printfmt(x, HINT_Y, WHITE, "%02d", polyphony);
+}
+
 static void drawhint(void)
 {
   const char *text = hint ? hint : focushint;
   const char *msg = gui_currentmessage();
-  char line[COLS + 1];
+  char line[COLS - 9];
   int col = LIGHTBLUE;
 
   if ((!text) && (msg))
@@ -1491,14 +1522,16 @@ static void drawwavepage(void)
     col = (row == playrow) ? YELLOW : (*sel == s) ? WHITE : (state ? WHITE : LIGHTBLUE);
     print(x, PAGE_Y + 2, text, col, (row == playrow) || (*sel == s));
 
-    // Type: click to switch wave / wait / no change
+    bool backwards = in.wheel < 0;
+    // Type: click or wheel through wave / wait / no change.
     if (area(WID(ID_KIND, s), x, PAGE_Y + 3, 2, 1, iscmd ? "A COMMAND STEP (EDIT IT IN THE TRACKER'S TABLES)" :
-      "STEP TYPE: WV = SET WAVEFORM, WT = WAIT, -- = NO CHANGE. CLICK TO SWITCH", &state, !iscmd))
+      "STEP TYPE: WV = SET WAVEFORM, WT = WAIT, -- = NO CHANGE. CLICK OR WHEEL", &state, !iscmd) ||
+        (!iscmd && state == 1 && in.wheel))
     {
       openedit();
-      if (iswave) ltable[WTBL][row] = 0x01;
-      else if (iswait) ltable[WTBL][row] = 0x00;
-      else ltable[WTBL][row] = 0x41;
+      if (iswave) ltable[WTBL][row] = backwards ? 0x00 : 0x01;
+      else if (iswait) ltable[WTBL][row] = backwards ? 0x41 : 0x00;
+      else ltable[WTBL][row] = backwards ? 0x01 : 0x41;
       l = ltable[WTBL][row];
       iswave = (l >= 0x10) && (l < WAVECMD);
       iswait = (l >= WAVEDELAY) && (l <= WAVELASTDELAY);
@@ -1526,7 +1559,8 @@ static void drawwavepage(void)
       {
         int bit = 0x80 >> b;
         bool on = (value & bit) != 0;
-        if (area(WID(ID_BITS0 + b, s), x, PAGE_Y + 4 + b, 2, 1, bittips[b], &state))
+        if (area(WID(ID_BITS0 + b, s), x, PAGE_Y + 4 + b, 2, 1, bittips[b], &state) ||
+            (state == 1 && in.wheel && ((in.wheel > 0) != (iswave && on))))
         {
           int left = waverowleft((iswave ? value : 0x01) ^ bit);
           if (left < 0) gui_message("Noise can't be combined with saw and pulse in the wavetable");
@@ -1566,7 +1600,13 @@ static void drawwavepage(void)
         int cy;
         if (hovered)
         {
-          tip("DRAG UP / DOWN TO SET THE STEP'S NOTE (ARPEGGIO)");
+          tip("DRAG OR WHEEL TO CHANGE THE STEP'S NOTE");
+          if (in.wheel)
+          {
+            int v = noteisabs(r) ? (r & 0x7f) : rel;
+            wheelandkeys(&v, true, false, 1, 1);
+            rtable[WTBL][row] = noteisabs(r) ? (0x80 | clampint(v, 1, 92)) : relativenote(v);
+          }
           if (in.clicked) startdrag(WID(ID_LANE, s), rel);
         }
         if ((active == WID(ID_LANE, s)) && (in.down))
@@ -1600,7 +1640,8 @@ static void drawwavepage(void)
       }
 
       // Fixed note on / off
-      if (area(WID(ID_FIX, s), x, PAGE_Y + 22, 2, 1, "FIXED: THE STEP PLAYS THE SAME NOTE WHATEVER KEY (DRUMS)", &state))
+      if (area(WID(ID_FIX, s), x, PAGE_Y + 22, 2, 1, "FIXED: THE STEP PLAYS THE SAME NOTE WHATEVER KEY (DRUMS)", &state) ||
+            (state == 1 && in.wheel && ((in.wheel > 0) != noteisabs(r))))
       {
         openedit();
         if (noteisabs(r)) rtable[WTBL][row] = 0x00;
@@ -1615,7 +1656,8 @@ static void drawwavepage(void)
     {
       unsigned char target = rtable[WTBL][ffrow];
       bool here = target == row + 1;
-      if (area(WID(ID_LOOP, s), x, PAGE_Y + 23, 2, 1, "CLICK: THE WAVETABLE LOOPS BACK TO THIS STEP (CLICK AGAIN: NO LOOP)", &state))
+      if (area(WID(ID_LOOP, s), x, PAGE_Y + 23, 2, 1, "CLICK: THE WAVETABLE LOOPS BACK TO THIS STEP (CLICK AGAIN: NO LOOP)", &state) ||
+            (state == 1 && in.wheel && ((in.wheel > 0) != here)))
       {
         openedit();
         rtable[WTBL][ffrow] = here ? 0 : (unsigned char)(row + 1);
@@ -1681,6 +1723,43 @@ static void steplistheader(void)
 }
 
 // Graph of values over time (2 frames per column): 72 columns x 12 rows
+static void editgraph(int table, const int *rows, int maxv)
+{
+  // Pick the instruction that produced the value under the pointer. Keep
+  // that instruction throughout the drag, even when the curve moves.
+  bool hover = over(8, PAGE_Y + 2, 72, 12);
+  int graphid = WID(ID_GRAPH, table);
+  static int dragrow = -1;
+  int row = -1;
+  if (hover)
+  {
+    row = rows[clampint((int)((in.x - 8) * 2), 0, 143)];
+    tip("DRAG UP/DOWN OR USE THE WHEEL TO EDIT THE WIDTH, CUTOFF OR SWEEP SPEED");
+  }
+  if (active == graphid && in.down) row = dragrow;
+  if (row < 0 || row >= MAX_TABLELEN) return;
+  int l = ltable[table][row];
+  int r = rtable[table][row];
+  bool sweep = l > 0 && l < 0x80;
+  int old = sweep ? (r < 128 ? r : r - 256) : table == PTBL ? ((l & 15) << 8) | r : r;
+  int v = old;
+  if (hover && in.clicked)
+  {
+    dragrow = row;
+    startdrag(graphid, old);
+  }
+  if (active == graphid && in.down)
+  {
+    int range = sweep ? 255 : maxv;
+    v = dragstart + (int)roundf((dragy - in.y) * (in.shift ? 1.0f : range / 12.0f));
+  }
+  wheelandkeys(&v, hover, false, !sweep && table == PTBL ? 16 : 1, 1);
+  v = sweep ? clampint(v, -128, 127) : clampint(v, 0, maxv);
+  if (v == old) return;
+  if (!sweep && table == PTBL) ltable[table][row] = 0x80 | (v >> 8);
+  rtable[table][row] = (unsigned char)v;
+}
+
 static void drawgraph(const int *values, int maxv, int col, const char *top, const char *mid)
 {
   int c;
@@ -1737,7 +1816,9 @@ static void drawpulsepage(void)
     unsigned short pw[144];
     int values[144];
     int f;
-    patch_simpulse(ins, 144, pw, NULL);
+    int rows[144];
+    patch_simpulse(ins, 144, pw, rows);
+    editgraph(PTBL, rows, 0xfff);
     for (f = 0; f < 144; f++) values[f] = pw[f];
     drawgraph(values, 0xfff, CYAN, "FFF", "800");
   }
@@ -1904,7 +1985,9 @@ static void drawfilterpage(void)
     unsigned char cut[144];
     int values[144];
     int f;
-    patch_simfilter(fi, 144, cut, NULL);
+    int rows[144];
+    patch_simfilter(fi, 144, cut, rows);
+    editgraph(FTBL, rows, 0xff);
     for (f = 0; f < 144; f++) values[f] = cut[f];
     drawgraph(values, 0xff, YELLOW, "FF", "80");
   }
@@ -2087,6 +2170,7 @@ struct BrowserEntry
   char name[MAX_FILENAME];
   bool dir;
   bool haschildren;
+  bool hasinstruments;
   bool valid;                               // A GoatTracker instrument
   char insname[MAX_INSTRNAMELEN + 1];       // Its own name
   unsigned char ad, sr;
@@ -2140,7 +2224,7 @@ static void joinpath(char *out, int size, const char *dir, const char *name)
 }
 
 // Cache the folder marker during a scan, outside the drawing loop.
-static bool hassubfolders(const char *path)
+static bool hassubfolders(const char *path, bool *hasinstruments = NULL)
 {
   DIR *d = opendir(path);
   if (!d) return false;
@@ -2152,11 +2236,11 @@ static bool hassubfolders(const char *path)
     char full[MAX_PATHNAME * 2];
     struct stat st;
     joinpath(full, sizeof full, path, de->d_name);
-    if (strlen(full) < MAX_PATHNAME && !stat(full, &st) && (st.st_mode & S_IFDIR))
-    {
-      found = true;
-      break;
-    }
+    if (strlen(full) >= MAX_PATHNAME || stat(full, &st)) continue;
+    if (st.st_mode & S_IFDIR) found = true;
+    else if (hasinstruments && (hasext(de->d_name, ".ins") || hasext(de->d_name, ".inst")))
+      *hasinstruments = true;
+    if (found && (!hasinstruments || *hasinstruments)) break;
   }
   closedir(d);
   return found;
@@ -2220,7 +2304,7 @@ static void scanfolder(void)
     memset(e, 0, sizeof *e);
     snprintf(e->name, sizeof e->name, "%s", de->d_name);
     if (st.st_mode & S_IFDIR) continue;
-    else if (hasext(de->d_name, ".ins"))
+    else if (hasext(de->d_name, ".ins") || hasext(de->d_name, ".inst"))
     {
       readheader(full, e);
       brfiles++;
@@ -2232,6 +2316,62 @@ static void scanfolder(void)
   qsort(brentries, brcount, sizeof(BrowserEntry), entrycmp);
 }
 
+// Persist the root and the highlighted child together. A plugin host can
+// unload an instance without giving the normal configuration writer a turn.
+struct BrowserLocation
+{
+  char root[MAX_PATHNAME];
+  char child[MAX_FILENAME];
+};
+static BrowserLocation lastlocation;
+
+static bool locationfile(char *path, size_t size)
+{
+  const char *dir = configdirectory();
+  return dir[0] && snprintf(path, size, "%sbrowser-location", dir) < (int)size;
+}
+
+void gui::restorebrowserlocation(void)
+{
+  char path[MAX_PATHNAME];
+  if (!locationfile(path, sizeof path)) return;
+  FILE *f = fopen(path, "rb");
+  if (!f) return;
+  BrowserLocation loc = {};
+  bool valid = fread(&loc, sizeof loc, 1, f) == 1;
+  fclose(f);
+  struct stat st;
+  if (!valid || loc.root[sizeof loc.root - 1] || loc.child[sizeof loc.child - 1] ||
+      stat(loc.root, &st) || !(st.st_mode & S_IFDIR)) return;
+  SDL_strlcpy(browserfolder, loc.root, MAX_PATHNAME);
+  SDL_strlcpy(brselect, loc.child, sizeof brselect);
+  lastlocation = loc;
+}
+
+static void rememberfolder(void)
+{
+  const char *child = brfoldersel >= 0 ? brfolders[brfoldersel].name : "";
+  if (!strcmp(browserfolder, lastlocation.root) && !strcmp(child, lastlocation.child)) return;
+  char path[MAX_PATHNAME], temp[MAX_PATHNAME + 80];
+  if (!locationfile(path, sizeof path)) return;
+  snprintf(temp, sizeof temp, "%s.%p.%llu.tmp", path, (void *)&lastlocation,
+    (unsigned long long)SDL_GetPerformanceCounter());
+  BrowserLocation loc = {};
+  SDL_strlcpy(loc.root, browserfolder, sizeof loc.root);
+  SDL_strlcpy(loc.child, child, sizeof loc.child);
+  FILE *f = fopen(temp, "wb");
+  if (!f) return;
+  bool ok = fwrite(&loc, sizeof loc, 1, f) == 1;
+  if (fclose(f) != 0) ok = false;
+#ifdef _WIN32
+  if (ok) ok = MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+  if (ok) ok = rename(temp, path) == 0;
+#endif
+  if (ok) lastlocation = loc;
+  else remove(temp);
+}
+
 static void selectfolder(int i)
 {
   cancelpreview();
@@ -2241,6 +2381,7 @@ static void selectfolder(int i)
   if (brfoldersel >= brfolderscroll + BR_ROWS) brfolderscroll = brfoldersel - BR_ROWS + 1;
   if (brfoldersel < 0) snprintf(brfolderpath, sizeof brfolderpath, "%s", browserfolder);
   else joinpath(brfolderpath, sizeof brfolderpath, browserfolder, brfolders[brfoldersel].name);
+  rememberfolder();
   brrescan = true;
 }
 
@@ -2265,7 +2406,7 @@ static void scanbrowserfolders(void)
       BrowserEntry *e = &brfolders[brfoldercount++];
       memset(e, 0, sizeof *e);
       e->dir = true;
-      e->haschildren = hassubfolders(full);
+      e->haschildren = hassubfolders(full, &e->hasinstruments);
       snprintf(e->name, sizeof e->name, "%s", de->d_name);
     }
     closedir(d);
@@ -2326,12 +2467,12 @@ static void putsongback(void)
   memcpy(pattern, pv.pattern, sizeof pattern);
 }
 
-static void loadinto(const char *path, int slot)
+static bool loadinto(const char *path, int slot)
 {
-  if (strlen(path) >= MAX_FILENAME) return;
+  if (strlen(path) >= MAX_FILENAME) return false;
   editorInfo.einum = slot;
   strcpy(instrfilename, path);
-  loadinstrument();
+  return loadinstrument() != 0;
 }
 
 // The song as it was before the try-out, unless something else has changed
@@ -2339,8 +2480,12 @@ static void loadinto(const char *path, int slot)
 static void cancelpreview(void)
 {
   if (!pv.active) return;
-  if (heldsource == SRC_PREVIEW) noteoff(SRC_PREVIEW, 0);
-  if (songsum() == pv.sum) putsongback();
+  noteoff(SRC_PREVIEW, 0);
+  if (songsum() == pv.sum)
+  {
+    resetinstrumentfilter();
+    putsongback();
+  }
   pv.active = false;
 }
 
@@ -2368,8 +2513,8 @@ static void playpreview(void)
 {
   int k;
 
-  if ((heldnote) && (heldsource != SRC_PREVIEW)) return;    // A key is held
-  if (heldnote) noteoff(SRC_PREVIEW, 0);
+  for (k = 0; k < PATCH_OSC; k++)
+    if (held[k].source && held[k].source != SRC_PREVIEW) return;
   for (k = 0; k < PATCH_OSC; k++) oscmute[k] = false;
   noteon(FIRSTNOTE + editorInfo.epoctave * 12, SRC_PREVIEW, 0);
   previewtime = SDL_GetTicks();
@@ -2395,7 +2540,12 @@ static void previewfile(const char *path)
   pv.slot = slot;
   pv.sid = false;
   snprintf(pv.path, sizeof pv.path, "%s", path);
-  loadinto(path, slot);
+  if (!loadinto(path, slot))
+  {
+    gui_message("Could not load %s", gt_basename(path));
+    brrescan = true;
+    return;
+  }
   pv.sum = songsum();
   pv.active = true;
   playpreview();
@@ -2460,7 +2610,7 @@ static void selectentry(int i)
 static void folderfooter(const char *path)
 {
   char text[MAX_PATHNAME + 8];
-  const int room = COLS - 8;
+  const int room = COLS - 17;
   const char *p = path;
   if ((int)strlen(p) > room) snprintf(text, sizeof text, "...%s", p + strlen(p) - room + 3);
   else snprintf(text, sizeof text, "%s", p);
@@ -2506,7 +2656,7 @@ static void drawbrowserpage(void)
   brjump = brmove = 0;
   if (brenter) openentry(brsel, true);
   if (brparent) parentfolder();
-  else if (bropenfolder && brfoldersel >= 0) setfolder(brfolderpath);
+  else if (bropenfolder && brfoldersel >= 0 && brfolders[brfoldersel].haschildren) setfolder(brfolderpath);
   brenter = brparent = bropenfolder = false;
 
   box(0, PAGE_Y, BR_W, PAGE_H, LIGHTBLUE, "FOLDER", WHITE);
@@ -2541,12 +2691,14 @@ static void drawbrowserpage(void)
     bool hover = over(1, (float)y, BR_W - 3, 1);
     if (hover)
     {
-      tip("CLICK OR CTRL+UP/DOWN SELECTS A FOLDER; DOUBLE-CLICK OPENS IT");
+      tip(brfolders[i].haschildren ? "CLICK TO LIST INSTRUMENTS; DOUBLE-CLICK TO OPEN SUBFOLDERS" :
+          brfolders[i].hasinstruments ? "CLICK TO LIST THIS FOLDER'S INSTRUMENTS" : "NO SUBFOLDERS OR INSTRUMENTS");
       if (in.clicked)
       {
         bool twice = ImGui::IsMouseDoubleClicked(0) && i == brfoldersel;
-        selectfolder(i);
-        if (twice) setfolder(brfolderpath);
+        if (i != brfoldersel && (brfolders[i].haschildren || brfolders[i].hasinstruments))
+          selectfolder(i);
+        if (twice && brfolders[i].haschildren) setfolder(brfolderpath);
       }
     }
     bool sel = i == brfoldersel;
@@ -2711,6 +2863,7 @@ static void trysid(int i, bool keep)
   pv.siditem = sibank.items[i];
   pv.path[0] = 0;
   stopsong();
+  resetinstrumentfilter();
   if (!installsid(&pv.siditem, slot))
   {
     putsongback();
@@ -2936,7 +3089,7 @@ void gui::drawdesigner(SDL_Renderer *renderer)
   // The browser's try-out ends when its page is left or another patch is
   // chosen; its note is let go after a moment
   if ((pv.active) && ((page != (pv.sid ? PAGE_SID : PAGE_BROWSER)) || (editorInfo.einum != pv.slot))) cancelpreview();
-  if ((heldsource == SRC_PREVIEW) && (SDL_GetTicks() - previewtime >= PREVIEWMS)) noteoff(SRC_PREVIEW, 0);
+  if (SDL_GetTicks() - previewtime >= PREVIEWMS) noteoff(SRC_PREVIEW, 0);
   bindpatch();
   if (seqosc >= PATCH_OSC) seqosc = 0;
 
@@ -2998,6 +3151,7 @@ void gui::drawdesigner(SDL_Renderer *renderer)
   if (page == PAGE_BROWSER) folderfooter(brfolderpath);
   else if (page == PAGE_SID) folderfooter(sidbrowserfolder);
   else drawhint();
+  drawvoices();
 
   if ((nav == NAV_LEFT) || (nav == NAV_RIGHT)) movefocus();
   if (!in.down) active = 0;
@@ -3041,7 +3195,7 @@ void gui::closedesigner(void)
   if (!showdesigner) return;
   gui_designerwaitsid();
   cancelpreview();
-  if (heldnote) noteoff(heldsource, heldkey);
+  releasevoices();
   commitname();
   closeedit();
   bindpatch();
@@ -3252,8 +3406,8 @@ extern "C" int gui_designersidpage(void)
 
 extern "C" void gui_designermidi(int noteon_, int noteoff_)
 {
-  if (noteon_) noteon(noteon_, SRC_MIDI, 0);
-  if ((noteoff_) && (noteoff_ == heldnote)) noteoff(SRC_MIDI, 0);
+  if (noteon_) noteon(noteon_, SRC_MIDI, midinotechannel * 256 + noteon_);
+  if (noteoff_) noteoff(SRC_MIDI, midinotechannel * 256 + noteoff_);
 }
 
 // MIDI knobs: the patch (CC 60), the pulse width (CC 1) and the envelope of

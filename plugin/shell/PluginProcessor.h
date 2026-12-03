@@ -40,6 +40,7 @@ public:
   CoreLoader &getCore();
   bool coreReady();
 
+  void closeEditorDialog();
   // The editor's size (logical pixels), saved with the project
   int editorWidth = 0;
   int editorHeight = 0;
@@ -76,6 +77,7 @@ private:
   void openFileDialog(int id, int mode, const juce::String &title, const juce::String &start, const juce::String &patterns);
   std::unique_ptr<juce::FileChooser> fileChooser;
   juce::ScopedMessageBox saveConfirmation;
+  std::function<void()> dismissPanel;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GoatTrackerProcessor)
 };

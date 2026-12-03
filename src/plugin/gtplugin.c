@@ -1075,7 +1075,7 @@ int gtplugin_filedialog(int mode, const char *title, const char *start, const ch
 
   // The window goes on being drawn (the playback followed) until the answer
   // comes; the keys and clicks meanwhile do nothing
-  gui_message("%s", mode == GTDIALOG_SAVE_CHANGES ? "Confirm the changes in the save dialog" : "Choose the file in the file dialog");
+  gui_message("%s", mode == GTDIALOG_PREFERENCES ? "General preferences" : mode == GTDIALOG_SAVE_CHANGES ? "Confirm the changes in the save dialog" : "Choose the file in the file dialog");
   while ((!dialogdone) && (!gtplugin_quitting()))
   {
     followplayback();

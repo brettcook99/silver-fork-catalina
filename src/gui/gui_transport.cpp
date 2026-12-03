@@ -499,7 +499,7 @@ void gui::drawmenubar(void)
     // The retro screen has no menu bar on Windows / Linux: it is set here
     if (ImGui::MenuItem("Gradient Background (Retro Interface)", NULL, retrogradient != 0)) cmd_post(GTCMD_RETROGRADIENT);
     if (ImGui::MenuItem("Meter Colors (Retro Interface)...")) cmd_post(GTCMD_METERCOLORS);
-#ifndef GT_PLUGIN
+#if !defined(GT_PLUGIN) || defined(__APPLE__)
     ImGui::Separator();
     if (ImGui::MenuItem("Preferences...")) cmd_post(GTCMD_PREFERENCES);
 #endif

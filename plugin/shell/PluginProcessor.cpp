@@ -1,5 +1,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#if JUCE_MAC
+#include "MacEditorPanel.h"
+#endif
 
 namespace
 {
@@ -18,6 +21,7 @@ GoatTrackerProcessor::GoatTrackerProcessor()
 
 GoatTrackerProcessor::~GoatTrackerProcessor()
 {
+  closeEditorDialog();
   shared->owner = nullptr;
   // GoatTracker stops first: its thread may call back until then
   const bool stopped = core.shutdown();
@@ -72,7 +76,8 @@ void GoatTrackerProcessor::callbackFileDialog(void *user, int id, int mode, cons
   exts.addTokens(juce::String::fromUTF8(filter ? filter : ""), ";", "");
   exts.removeEmptyStrings();
   for (auto &e : exts) e = "*." + e;
-  const auto patterns = exts.joinIntoString(";");
+  const auto patterns = mode == GTDIALOG_PREFERENCES ? juce::String::fromUTF8(filter ? filter : "")
+                                                     : exts.joinIntoString(";");
 
   juce::MessageManager::callAsync([weak, id, mode, t, s, patterns]
   {
@@ -103,6 +108,15 @@ void GoatTrackerProcessor::openFileDialog(int id, int mode, const juce::String &
         }
   };
 
+#if JUCE_MAC
+  if (mode == GTDIALOG_SAVE_CHANGES || mode == GTDIALOG_PREFERENCES)
+  {
+    closeEditorDialog();
+    dismissPanel = showMacEditorPanel(getActiveEditor(), mode, title, start, patterns,
+                                      getSampleRate(), getBlockSize(), reply);
+    return;
+  }
+#endif
   if (mode == GTDIALOG_SAVE_CHANGES)
   {
     auto options = juce::MessageBoxOptions().withTitle(title).withMessage(start)
@@ -134,6 +148,12 @@ void GoatTrackerProcessor::openFileDialog(int id, int mode, const juce::String &
     const auto path = result.getFullPathName().toStdString();
     reply(result == juce::File() ? nullptr : path.c_str());
   });
+}
+
+void GoatTrackerProcessor::closeEditorDialog()
+{
+  auto dismiss = std::move(dismissPanel);
+  if (dismiss) dismiss();
 }
 
 bool GoatTrackerProcessor::startCore(int w, int h, float scale)

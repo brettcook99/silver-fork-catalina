@@ -73,6 +73,12 @@ target_sources(GoatTrackerUltimate PRIVATE
   shell/CoreLoader.cpp
   shell/KeyMap.cpp)
 
+if(APPLE)
+  enable_language(OBJC OBJCXX)
+  target_sources(GoatTrackerUltimate PRIVATE shell/MacEditorPanel.mm ../src/gmacdialogs.m)
+  set_source_files_properties(shell/MacEditorPanel.mm ../src/gmacdialogs.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
+
 target_include_directories(GoatTrackerUltimate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/plugin)
 
 target_compile_definitions(GoatTrackerUltimate PUBLIC
@@ -129,6 +135,7 @@ foreach(fmt ${GT_FORMATS})
     add_custom_command(TARGET ${tgt} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:${tgt}>/Frameworks"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GTCORE_LIBRARY}" "$<TARGET_BUNDLE_CONTENT_DIR:${tgt}>/Frameworks/gtcore.dylib"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../macos/GoatTracker2.icns" "$<TARGET_BUNDLE_CONTENT_DIR:${tgt}>/Resources/GoatTracker2.icns"
       COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:${tgt}>/Resources/fonts"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${GT_FONTS_DIR}" "$<TARGET_BUNDLE_CONTENT_DIR:${tgt}>/Resources/fonts"
       VERBATIM)

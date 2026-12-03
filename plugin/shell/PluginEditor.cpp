@@ -84,6 +84,7 @@ GoatTrackerEditor::GoatTrackerEditor(GoatTrackerProcessor &p) : AudioProcessorEd
 
 GoatTrackerEditor::~GoatTrackerEditor()
 {
+  processor.closeEditorDialog();
   processor.onResizeRequest = nullptr;
   if (coreOk)
   {

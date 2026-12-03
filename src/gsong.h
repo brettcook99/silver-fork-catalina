@@ -18,7 +18,7 @@ extern int highestusedinstr;
 
 void loadsong(void);
 void mergesong(void);
-void loadinstrument(void);
+int loadinstrument(void);
 int savesong(void);
 int saveinstrument(void);
 void clearsong(int cs, int cp, int ci, int cf, int cn);
