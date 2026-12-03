@@ -89,6 +89,33 @@ void GoatTrackerProcessor::callbackFileDialog(void *user, int id, int mode, cons
 // on macOS), whose answer goes back to GoatTracker as GTIN_FILEDIALOG
 void GoatTrackerProcessor::openFileDialog(int id, int mode, const juce::String &title, const juce::String &start, const juce::String &patterns)
 {
+  auto reply = [weak = std::weak_ptr<Shared>(shared), id](const char *answer)
+  {
+    if (auto sh = weak.lock())
+      if (auto *p = sh->owner.load())
+        if (p->getCore().isLoaded())
+        {
+          gtcore_inputevent in {};
+          in.type = GTIN_FILEDIALOG;
+          in.id = id;
+          in.text = answer;
+          p->getCore().input(&in);
+        }
+  };
+
+  if (mode == GTDIALOG_SAVE_CHANGES)
+  {
+    auto options = juce::MessageBoxOptions().withTitle(title).withMessage(start)
+      .withIconType(juce::MessageBoxIconType::InfoIcon).withAssociatedComponent(getActiveEditor())
+      .withButton("Save").withButton("Cancel").withButton("Don't Save");
+    saveConfirmation = juce::NativeMessageBox::showScopedAsync(options, [reply](int button)
+    {
+      // JUCE's scoped response numbers for three buttons are 1, 2, 0.
+      reply(button == 1 ? "save" : button == 0 ? "discard" : nullptr);
+    });
+    return;
+  }
+
   juce::File initial;
   if (juce::File::isAbsolutePath(start)) initial = juce::File(start);
 
@@ -101,20 +128,11 @@ void GoatTrackerProcessor::openFileDialog(int id, int mode, const juce::String &
     flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
 
   fileChooser = std::make_unique<juce::FileChooser>(title, initial, patterns, true, false, getActiveEditor());
-  auto weak = std::weak_ptr<Shared>(shared);
-  fileChooser->launchAsync(flags, [weak, id](const juce::FileChooser &chooser)
+  fileChooser->launchAsync(flags, [reply](const juce::FileChooser &chooser)
   {
-    auto sh = weak.lock();
-    if (!sh) return;
-    auto *p = sh->owner.load();
-    if (!p) return;
     const auto result = chooser.getResult();
-    const std::string path = result.getFullPathName().toStdString();
-    gtcore_inputevent in {};
-    in.type = GTIN_FILEDIALOG;
-    in.id = id;
-    in.text = (result == juce::File()) ? nullptr : path.c_str();
-    if (p->getCore().isLoaded()) p->getCore().input(&in);
+    const auto path = result.getFullPathName().toStdString();
+    reply(result == juce::File() ? nullptr : path.c_str());
   });
 }
 

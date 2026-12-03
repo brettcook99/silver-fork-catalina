@@ -347,11 +347,17 @@ static void controllerkey(int note, int repeat)
   gui_pushkey((note == CTRLB_UP) ? SDLK_UP : (note == CTRLB_DOWN) ? SDLK_DOWN : (note == CTRLB_LEFT) ? SDLK_LEFT : SDLK_RIGHT, 0, repeat);
 }
 
-static void controllerbutton(int note, int down)
+static void controllerbutton(int note, int velocity)
 {
-  if (!down)
+  if (!velocity)
   {
     if (note == ctrlbheld) ctrlbheld = -1;
+    return;
+  }
+  if ((note == CTRLB_UP || note == CTRLB_DOWN) && gui_designeractive() && gui_designersidpage())
+  {
+    ctrlbheld = -1;
+    if (velocity == 127) gui_pushkey(note == CTRLB_UP ? SDLK_UP : SDLK_DOWN, 0, 0);
     return;
   }
   switch (note)
@@ -409,7 +415,10 @@ int input_nextmidi(void)
     // The MIDI controller device's buttons
     if (event == MIDI_TRANSPORT)
     {
-      controllerbutton(midinote, midi_eventvalue() > 0);
+#ifdef GT_PLUGIN
+      if (!gtplugin_editorvisible() || !gui_designeractive() || !gui_designersidpage()) continue;
+#endif
+      controllerbutton(midinote, midi_eventvalue());
       continue;
     }
     // Control changes (knobs) go to the SID designer at once, if it is

@@ -587,6 +587,7 @@ static int settingstext(char *out, int outsize)
   ADD("recordmode=%d\n", recordmode);
   ADD("followmode=%d\n", followmode);
   ADD("midiinput=%d\n", midiinputsel);
+  ADD("sidcontroller=%s\n", midi_sidcontroller);
   ADD("midichord=%d\n", midichord);
   ADD("midichncount=%d,%d,%d\n", midichncount[0], midichncount[1], midichncount[2]);
   ADD("editstep=%d\n", editstep);
@@ -905,6 +906,8 @@ static void applystate(const unsigned char *data, int size)
         }
       }
     }
+    midi_sidcontroller[0] = 0;
+    settingstring(text, "sidcontroller", midi_sidcontroller, sizeof midi_sidcontroller);
     settingstring(text, "songfile", loadedsongfilename, MAX_FILENAME);
 
     // Validate
@@ -971,6 +974,8 @@ static void programmessage(int changed)
 void gtplugin_service(void)
 {
   GTRECORDNOTE rn;
+
+  midi_updatesidcontroller(gtplugin_editorvisible() && gui_designeractive() && gui_designersidpage());
 
   // MIDI program changes (the DAW tracks' patches) chose instruments
   {
@@ -1070,7 +1075,7 @@ int gtplugin_filedialog(int mode, const char *title, const char *start, const ch
 
   // The window goes on being drawn (the playback followed) until the answer
   // comes; the keys and clicks meanwhile do nothing
-  gui_message("Choose the file in the file dialog");
+  gui_message("%s", mode == GTDIALOG_SAVE_CHANGES ? "Confirm the changes in the save dialog" : "Choose the file in the file dialog");
   while ((!dialogdone) && (!gtplugin_quitting()))
   {
     followplayback();

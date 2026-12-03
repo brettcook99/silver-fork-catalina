@@ -85,6 +85,12 @@ extern unsigned midiinput;
 // is the controller
 extern char midi_inputdevice[MIDI_DEVICENAMELEN];
 extern char midi_controllerdevice[MIDI_DEVICENAMELEN];
+#ifdef GT_PLUGIN
+// Physical control surface selected by this plugin instance. Musical MIDI
+// continues to come from the host.
+extern char midi_sidcontroller[MIDI_DEVICENAMELEN];
+void midi_updatesidcontroller(int active);
+#endif
 #endif
 
 #endif

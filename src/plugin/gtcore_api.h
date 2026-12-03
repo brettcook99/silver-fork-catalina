@@ -30,6 +30,8 @@ extern "C" {
 #define GTCORE_EXPORT __attribute__((visibility("default")))
 #endif
 
+enum { GTDIALOG_SAVE_CHANGES = 3 };
+
 typedef struct
 {
   void *user;
@@ -41,7 +43,9 @@ typedef struct
   void (*setclipboard)(void *user, const char *utf8);
   // A file dialog of the system (may be NULL: the built-in file selector is
   // used then). mode: 0 = open a file, 1 = save (folder is then the
-  // suggested file in the folder), 2 = choose a folder. The answer comes
+  // suggested file in the folder), 2 = choose a folder. For GTDIALOG_SAVE_CHANGES,
+  // folder is the explanatory message; reply with "save", "discard", or NULL.
+  // The answer comes
   // back as a GTIN_FILEDIALOG input with the same id. filter: extensions
   // separated by ';', e.g. "sng" or "mid;midi". Called on the GoatTracker
   // thread

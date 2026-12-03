@@ -3,6 +3,7 @@
 #include "gui_internal.h"
 #ifdef GT_PLUGIN
 #include "../plugin/gtplugin.h"
+#include "../plugin/gtcore_api.h"
 #endif
 
 using namespace gui;
@@ -59,17 +60,61 @@ extern "C" void gui_edithradsr(void)
   wanthr = true;
 }
 
+enum SaveChoice { SaveUnavailable = -1, SaveDocument, CancelAction, DiscardChanges };
+static const char savewarning[] = "Your changes will be lost if you don't save them.";
+
+static void savequestion(char *text, size_t size)
+{
+  const char *name = loadedsongfilename[0] ? gt_basename(loadedsongfilename) : "Untitled";
+  snprintf(text, size, "Do you want to save the changes you made in the document \"%s\"?", name);
+}
+
+static int nativesavequestion(void)
+{
+  char title[MAX_PATHNAME + 80];
+  savequestion(title, sizeof title);
+#ifdef GT_PLUGIN
+  // The tracker runs offscreen. Show the confirmation on the host UI thread.
+  char answer[16];
+  int result = gtplugin_filedialog(GTDIALOG_SAVE_CHANGES, title, savewarning, "", answer, sizeof answer);
+  if (result < 0) return SaveUnavailable;
+  if (result && !strcmp(answer, "save")) return SaveDocument;
+  if (result && !strcmp(answer, "discard")) return DiscardChanges;
+  return CancelAction;
+#else
+  const SDL_MessageBoxButtonData buttons[] = {
+    { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, SaveDocument, "Save" },
+    { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, CancelAction, "Cancel" },
+    { 0, DiscardChanges, "Don't Save" }
+  };
+  const SDL_MessageBoxData box = { SDL_MESSAGEBOX_INFORMATION, SDL_GetKeyboardFocus(),
+    title, savewarning, 3, buttons, NULL };
+  int choice;
+  if (SDL_ShowMessageBox(&box, &choice) < 0) return SaveUnavailable;
+  return choice == SaveDocument || choice == DiscardChanges ? choice : CancelAction;
+#endif
+}
+
 extern "C" int gui_asksavechanges(int cmd, const char *path)
 {
-  if (confirmedonce)
+  if (confirmedonce && cmd == pendingcmd && !strcmp(path ? path : "", pendingpath))
   {
     confirmedonce = false;
     return 0;
   }
+  if (confirmedonce || waitingforsave || wantsave) return 1;
   if (!gui_songmodified()) return 0;
   pendingcmd = cmd;
   snprintf(pendingpath, sizeof pendingpath, "%s", path ? path : "");
-  wantsave = true;
+  switch (nativesavequestion())
+  {
+    case DiscardChanges: return 0;
+    case SaveDocument:
+      waitingforsave = true;
+      cmd_post(GTCMD_SAVE);
+      break;
+    case SaveUnavailable: wantsave = true; break;
+  }
   return 1;
 }
 
@@ -221,12 +266,10 @@ static void savedialog(void)
   {
     const char *labels[] = { "Save", "Cancel", "Don't Save" };
     char text[MAX_PATHNAME + 80];
-    const char *name = loadedsongfilename[0] ? gt_basename(loadedsongfilename) : "Untitled";
     int r;
-
-    snprintf(text, sizeof text, "Do you want to save the changes made to \"%s\"?", name);
+    savequestion(text, sizeof text);
     title(text);
-    body("Your changes will be lost if you don't save them.");
+    body(savewarning);
     r = buttons(labels, 3, 1);
     if (r == 0)
     {
@@ -1648,8 +1691,11 @@ extern "C" double retro_songbpm(void);
 
 static void dawsyncdialog(void)
 {
+  static char devices[32][MIDI_DEVICENAMELEN];
+  static int devicecount;
   if (wantdawsync)
   {
+    devicecount = midi_listdevices(devices, 32);
     ImGui::OpenPopup("##dawsync");
     wantdawsync = false;
   }
@@ -1683,6 +1729,19 @@ static void dawsyncdialog(void)
       gtsync_startbar = startbar;
     }
     ImGui::Spacing();
+    if (ImGui::BeginCombo("SID controller device", midi_sidcontroller[0] ? midi_sidcontroller : "None"))
+    {
+      if (ImGui::Selectable("None", !midi_sidcontroller[0])) midi_sidcontroller[0] = 0;
+      for (int i = 0; i < devicecount; i++)
+      {
+        ImGui::PushID(i);
+        if (ImGui::Selectable(devices[i], !strcmp(devices[i], midi_sidcontroller)))
+          SDL_strlcpy(midi_sidcontroller, devices[i], sizeof midi_sidcontroller);
+        ImGui::PopID();
+      }
+      ImGui::EndCombo();
+    }
+    body("On the SID tab, this controller's C6 and C#6 buttons select the previous and next instrument (notes 96 and 97, velocity 127).");
     body("MIDI INPUT (bottom of the screen): with MIDI INPUT 1, 2 or 3, MIDI channels 1, 2 and 3 play voices 1, 2 "
       "and 3, all three at once, each on 1-3 PATTERNS of its own (on 2 or 3 its notes are shared out to the next "
       "voices too, so one DAW track can play chords); other MIDI channels go to the cursor's voice. MIDI CURSOR "

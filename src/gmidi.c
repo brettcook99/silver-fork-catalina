@@ -26,6 +26,25 @@ unsigned midiinput = 1;
 char midi_inputdevice[MIDI_DEVICENAMELEN] = "";
 char midi_controllerdevice[MIDI_DEVICENAMELEN] = "";
 
+#ifdef GT_PLUGIN
+char midi_sidcontroller[MIDI_DEVICENAMELEN];
+static char opencontroller[MIDI_DEVICENAMELEN];
+
+void midi_updatesidcontroller(int active)
+{
+  const char *wanted = active ? midi_sidcontroller : "";
+  if (strcmp(opencontroller, wanted))
+  {
+    midi_uninit();
+    SDL_strlcpy(opencontroller, wanted, sizeof opencontroller);
+    if (opencontroller[0]) midi_init();
+  }
+#ifdef _WIN32
+  if (opencontroller[0]) midi_checkdevices();
+#endif
+}
+#endif
+
 #if defined(__APPLE__) || defined(__WIN32__) || defined(_WIN32)
 #define MIDI_SUPPORTED
 #endif
@@ -141,6 +160,10 @@ static void midi_handlemessage(int role, int status, int data1, int data2)
   // knobs (control changes, as the input device's), not notes to play
   if (role == MIDIROLE_CONTROLLER)
   {
+#ifdef GT_PLUGIN
+    // Only the two SID navigation buttons are read directly from hardware.
+    if ((status & 0xf0) != 0x90 || data2 != 127 || (data1 != 96 && data1 != 97)) return;
+#endif
     if ((status & 0xf0) == 0x90) midi_pushevent_ch(MIDI_TRANSPORT, channel, data1, data2);
     else if ((status & 0xf0) == 0x80) midi_pushevent_ch(MIDI_TRANSPORT, channel, data1, 0);
     else if ((status & 0xf0) == 0xb0) midi_pushevent_ch(MIDI_CONTROL, channel, data1, data2);
@@ -192,9 +215,13 @@ int midi_devicecount(void)
 // nothing (0: not opened)
 static int midi_roleof(const char *name)
 {
+#ifdef GT_PLUGIN
+  return opencontroller[0] && !strcmp(name, opencontroller) ? MIDIROLE_CONTROLLER : 0;
+#else
   if ((midi_controllerdevice[0]) && (!strcmp(name, midi_controllerdevice))) return MIDIROLE_CONTROLLER;
   if ((!midi_inputdevice[0]) || (!strcmp(name, midi_inputdevice))) return MIDIROLE_INPUT;
   return 0;
+#endif
 }
 
 #ifdef __APPLE__

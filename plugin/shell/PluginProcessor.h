@@ -75,6 +75,7 @@ private:
   // The system's file dialog shown for GoatTracker (one at a time)
   void openFileDialog(int id, int mode, const juce::String &title, const juce::String &start, const juce::String &patterns);
   std::unique_ptr<juce::FileChooser> fileChooser;
+  juce::ScopedMessageBox saveConfirmation;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GoatTrackerProcessor)
 };
