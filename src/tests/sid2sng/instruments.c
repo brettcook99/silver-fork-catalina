@@ -65,6 +65,7 @@ int main(int argc, char **argv)
     CHECK(sid_instruments_read(argv[i], 5, &bank, report, sizeof report, NULL, NULL));
     printf("%s: %s\n", argv[i], report);
     CHECK(bank.count > 0 && bank.exact == expected);
+    if (strstr(argv[i], "ntsc")) CHECK(bank.playback.ntsc == 1);
     for (int n = 0; n < bank.count; n++)
     {
       unsigned char l[4][255] = {{0}}, r[4][255] = {{0}};

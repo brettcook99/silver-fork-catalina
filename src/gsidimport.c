@@ -6086,11 +6086,11 @@ static void instrument_pulse(const SFRAME *fr, int from, int len, int voice, SID
   out->instrument.ptr[PTBL] = 1;
 }
 
-static int instrument_capture(const ASUB *sub, const ANOTE *n, SIDINSTRUMENT *out)
+static int instrument_capture(const ASUB *sub, const ANOTE *n, int ntsc, SIDINSTRUMENT *out)
 {
   unsigned char wl[SID_CAPTURE_FRAMES], wr[SID_CAPTURE_FRAMES];
   int from = n->pstart, end = n->end, v = n->voice, len, f, loop, rows, pulse = 0;
-  double ms = 1000.0 / (50.0 * sub->rate);
+  double ms = 1000.0 / ((ntsc ? 60.0 : 50.0) * sub->rate);
   if (n->legato || from >= sub->numticks) return 0;
   if (!n->tied) end = audibleend(sub->fr, n, ms);
   if (end > sub->numticks) end = sub->numticks;
@@ -6202,7 +6202,7 @@ int sid_instruments_read(const char *path, int seconds, SIDINSTRUMENTS *bank, ch
       {
         if (instrument_cancel()) { freesub(&sub); goto done; }
         SIDINSTRUMENT candidate;
-        if (!instrument_capture(&sub, &sub.notes[i], &candidate)) continue;
+        if (!instrument_capture(&sub, &sub.notes[i], sf.info.clock == 2, &candidate)) continue;
         if (sub.notes[i].hradsr >= 0 && bank->playback.adparam < 0) bank->playback.adparam = sub.notes[i].hradsr;
         // Never merge different ADSR, wave, pulse, filter or vibrato data
         // just to fit a song. Identical sounds across subtunes share a row.

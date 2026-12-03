@@ -40,4 +40,6 @@ header[:4] = b'PSID'
 struct.pack_into('>7HI', header, 4, 2, 124, 0x1000, 0x1000, play, 1, 1, 0)
 header[22:38] = b'Capture fixture!'
 Path(sys.argv[1]).write_bytes(header + code)
+struct.pack_into('>H', header, 118, 8)  # PSID clock flags: NTSC
+Path(sys.argv[1]).with_name('captured-ntsc.sid').write_bytes(header + code)
 Path(sys.argv[1]).with_name('invalid.sid').write_bytes(b'PSID\x00\x02')
