@@ -50,6 +50,11 @@ int main(void)
       __block BOOL closed = NO;
       [prefs showOver:editor completion:^(NSInteger r) { closed = YES; }];
       NSView *view = prefs.window.contentView;
+      NSImageView *icon = (NSImageView *)control(view, NSImageView.class, -1);
+      NSTextField *heading = (NSTextField *)control(icon.superview, NSTextField.class, -1);
+      assert([heading.stringValue isEqualToString:@"Audio / MIDI Preferences"]);
+      assert(NSMinX(heading.frame) > NSMaxX(icon.frame) && NSContainsRect(icon.superview.bounds, heading.frame));
+      assert(fabs(NSMidY(heading.frame) - NSMidY(icon.frame)) <= 1);
       NSSlider *slider = (NSSlider *)control(view, NSSlider.class, -1);
       NSPopUpButton *midi = (NSPopUpButton *)control(view, NSPopUpButton.class, GTPrefController);
       assert([prefs.window.title isEqualToString:@"General"] && slider && midi);

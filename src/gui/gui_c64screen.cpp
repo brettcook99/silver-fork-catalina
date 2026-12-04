@@ -465,7 +465,7 @@ void c64::layout(SDL_Renderer *renderer, ImVec2 a, ImVec2 b)
   inside = (mx >= 0.0f) && (my >= 0.0f) && (mx < COLS) && (my < ROWS) && (ImGui::IsMousePosValid());
 }
 
-void c64::present(SDL_Renderer *renderer)
+void c64::present(SDL_Renderer *renderer, int headerRows, float headerOffset)
 {
   ImGuiIO &io = ImGui::GetIO();
   ImDrawList *dl = ImGui::GetBackgroundDrawList();
@@ -481,8 +481,15 @@ void c64::present(SDL_Renderer *renderer)
   if (!maketexture(renderer, scale)) return;
   SDL_SetTextureScaleMode(texture, sharp ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
   updatetexture();
-  dl->AddImage(ImTextureRef((ImTextureID)(intptr_t)texture), screenpos,
-    ImVec2(screenpos.x + cellsize * COLS, screenpos.y + cellh * ROWS));
+  ImTextureRef screen((ImTextureID)(intptr_t)texture);
+  ImVec2 end = screenmax();
+  float top = screenpos.y + cellh * headerOffset;
+  float split = screenpos.y + cellh * headerRows;
+  dl->AddRectFilled(screenpos, ImVec2(end.x, top), colorof(screenbg));
+  dl->AddImage(screen, ImVec2(screenpos.x, top), ImVec2(end.x, split),
+    ImVec2(0, 0), ImVec2(1, (headerRows - headerOffset) / ROWS));
+  dl->AddImage(screen, ImVec2(screenpos.x, split), end,
+    ImVec2(0, (float)headerRows / ROWS), ImVec2(1, 1));
 }
 
 float c64::mousex(void)

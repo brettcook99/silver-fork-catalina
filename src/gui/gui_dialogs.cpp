@@ -1021,7 +1021,7 @@ static void preferencesdialog(void)
     const char *labels[] = { "Close" };
     float w = ImGui::GetFontSize() * 16.0f;
 
-    title("Preferences");
+    title("Audio / MIDI Preferences");
     ImGui::TextUnformatted("Audio output");
     ImGui::Spacing();
 
