@@ -128,6 +128,9 @@ static NSTextField *label(NSView *parent, NSString *text, CGFloat x, CGFloat y, 
   badge.image = icon;
   badge.imageScaling = NSImageScaleProportionallyUpOrDown;
   [band addSubview:badge];
+  NSTextField *heading = label(band, @"Audio / MIDI Preferences", NSMaxX(badge.frame) + 8, 0, 240);
+  [heading sizeToFit];
+  [heading setFrameOrigin:NSMakePoint(NSMinX(heading.frame), round(NSMidY(badge.frame) - NSHeight(heading.frame)/2))];
   label(view, @"Audio Device:", 10, 310, 100);
   [panel addPopup:view x:112 y:306 width:270 options:devices selected:device preference:GTPrefDevice enabled:!hosted];
 

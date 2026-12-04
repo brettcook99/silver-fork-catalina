@@ -41,6 +41,10 @@ namespace gui
 #define PAGE_H 30
 #define HINT_Y 39
 
+// The seven-pixel "64" glyph is centered 3.5 pixels into its row.
+// The yellow stripe is centered at pixel 6 of the same eight-pixel row.
+static const float headerOffset = 2.5f / CHARSIZE;
+
 // The frame: Scott's template, his own picture (designerframe.png: blue bar
 // along the top, tan panel, the C64 nameplate badge, a violet border, its
 // middle made flat). It fills the retro screen's place, the tracker's title
@@ -904,6 +908,7 @@ static void drawlogo(void)
   ImDrawList *dl = ImGui::GetBackgroundDrawList();
   ImVec2 s0 = c64::screenmin();
   float cell = c64::charsize();
+  float row = (c64::screenmax().y - s0.y) / ROWS;
   float fb = io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : 1.0f;
   float pixel, width;
   ImVec2 pos;
@@ -912,8 +917,8 @@ static void drawlogo(void)
   // Stripes in the lower half of rows 0-4, columns 12-21
   for (r = 0; r < 5; r++)
   {
-    float y = s0.y + cell * (HEADER_Y + r + 0.5f);
-    dl->AddRectFilled(ImVec2(s0.x + cell * 12.0f, y), ImVec2(s0.x + cell * 22.0f, y + cell * 0.5f), rainbow[r]);
+    float y = s0.y + row * (HEADER_Y + r + 0.5f);
+    dl->AddRectFilled(ImVec2(s0.x + cell * 12.0f, y), ImVec2(s0.x + cell * 22.0f, y + row * 0.5f), rainbow[r]);
   }
 
   const char *lines[] = { "SID", "Designer" };
@@ -923,7 +928,7 @@ static void drawlogo(void)
   {
     width = retrotextwidth(lines[i], pixel);
     pos.x = floorf((s0.x + cell * 6.0f - width * 0.5f) * fb) / fb;
-    pos.y = floorf((s0.y + cell * (HEADER_Y + 1.5f + i * 2) - pixel * 7.5f) * fb) / fb;
+    pos.y = floorf((s0.y + row * (HEADER_Y + headerOffset + 1.5f + i * 2) - pixel * 7.5f) * fb) / fb;
     drawretrotext(dl, pos, pixel, pixel, IM_COL32_WHITE, lines[i]);
   }
 }
@@ -3074,6 +3079,7 @@ static void readinput(void)
 
   in.x = c64::mousex();
   in.y = c64::mousey();
+  if (in.y < TAB_Y) in.y -= headerOffset;
   in.enabled = (!popup) && (c64::mouseinside());
   in.down = (!popup) && (io.MouseDown[0]);
   in.clicked = (in.enabled) && (io.MouseClicked[0]);
@@ -3174,7 +3180,7 @@ void gui::drawdesigner(SDL_Renderer *renderer)
   if (!in.down) active = 0;
   if ((editopen) && (!active) && (SDL_GetTicks() - cctime >= CCPAUSE)) closeedit();
 
-  present(renderer);
+  present(renderer, TAB_Y, headerOffset);
   drawlogo();
 }
 

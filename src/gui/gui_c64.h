@@ -109,8 +109,9 @@ namespace c64
   // the area a-b (ImGui points, centered), and the mouse position on it.
   // Call before drawing a frame
   void layout(SDL_Renderer *renderer, ImVec2 a, ImVec2 b);
-  // Draws the screen (behind all ImGui windows)
-  void present(SDL_Renderer *renderer);
+  // Draws the screen, lowering the header by a fraction of a character row.
+  // The header must have a blank row before the fixed part of the screen.
+  void present(SDL_Renderer *renderer, int headerRows, float headerOffset);
   // Where the screen is (ImGui points)
   ImVec2 screenmin(void);
   ImVec2 screenmax(void);
