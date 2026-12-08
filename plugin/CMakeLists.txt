@@ -77,6 +77,21 @@ if(APPLE)
   enable_language(OBJC OBJCXX)
   target_sources(GoatTrackerUltimate PRIVATE shell/MacEditorPanel.mm ../src/gmacdialogs.m)
   set_source_files_properties(shell/MacEditorPanel.mm ../src/gmacdialogs.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+
+  # On macOS JUCE's module sources are .mm files. With OBJC/OBJCXX enabled
+  # CMake builds them as Objective-C++, but JUCE hides symbols only for C and
+  # C++ (C/CXX_VISIBILITY_PRESET), so the plugins exported all of JUCE. dyld
+  # then binds JUCE's weak symbols to another JUCE copy already in the host
+  # (Pro Tools' ClipFX), and Pro Tools crashed at quit freeing ClipFX's data.
+  # CI checks the plugins export no JUCE symbols
+  set(gt_plugin_targets GoatTrackerUltimate)
+  foreach(fmt ${GT_FORMATS})
+    list(APPEND gt_plugin_targets GoatTrackerUltimate_${fmt})
+  endforeach()
+  set_target_properties(${gt_plugin_targets} PROPERTIES
+    OBJC_VISIBILITY_PRESET hidden
+    OBJCXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN TRUE)
 endif()
 
 target_include_directories(GoatTrackerUltimate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/plugin)

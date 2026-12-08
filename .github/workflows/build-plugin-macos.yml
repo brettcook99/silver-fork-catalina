@@ -142,6 +142,30 @@ jobs:
             -DGTCORE_LIBRARY="$PWD/build/core/gtcore.dylib" ${extra[@]+"${extra[@]}"}
           cmake --build build/shell --parallel 4
 
+      # The plugins may export only their entry points. An exported JUCE
+      # symbol can bind to a JUCE copy the host already has loaded (Pro Tools'
+      # ClipFX): Pro Tools crashed at quit freeing ClipFX's data
+      - name: Exported symbols
+        run: |
+          set -euo pipefail
+          out=build/shell/GoatTrackerUltimate_artefacts/Release
+          failed=0
+          for b in "$out"/VST3/*.vst3 "$out"/VST/*.vst "$out"/AU/*.component "$out"/AAX/*.aaxplugin; do
+            [ -e "$b" ] || continue
+            bin="$b/Contents/MacOS/$(basename "${b%.*}")"
+            for a in $(lipo -archs "$bin"); do
+              syms=$(nm -gU -j -arch "$a" "$bin")
+              juce=$(printf '%s\n' "$syms" | grep -E '4juce' || true)
+              echo "$(basename "$b") $a: $(printf '%s\n' "$syms" | grep -c . || true) exported symbols"
+              if [ -n "$juce" ]; then
+                failed=1
+                echo "::error::$(basename "$b") ($a) exports $(printf '%s\n' "$juce" | wc -l | tr -d ' ') JUCE symbols"
+                printf '%s\n' "$juce" | head -20
+              fi
+            done
+          done
+          exit $failed
+
       - name: Sign (ad hoc) and validate
         run: |
           set -euo pipefail
