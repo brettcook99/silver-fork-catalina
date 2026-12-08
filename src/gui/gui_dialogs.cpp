@@ -987,7 +987,7 @@ void gui::openpreferences(void)
 }
 
 static const unsigned prefrates[] = { 44100, 48000 };
-static const unsigned prefbuffers[] = { 32, 64, 128, 256, 512 };
+static const unsigned prefbuffers[] = { 16, 32, 64, 128, 256, 512 };
 
 static void preferencesdialog(void)
 {
@@ -1063,7 +1063,7 @@ static void preferencesdialog(void)
       ImGui::EndCombo();
     }
 
-    // The buffer size: 32-512 samples (the one chosen ticked), or the
+    // The buffer size: 16-512 samples (the one chosen ticked), or the
     // default length in milliseconds. A size from an older version's list
     // (1024-4096) stays until another is chosen
     if (audiobuffer) snprintf(text, sizeof text, "%u samples (%.1f ms)", audiobuffer, audiobuffer * 1000.0 / mr);
