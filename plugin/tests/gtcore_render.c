@@ -28,7 +28,9 @@
  *   -mouse=E,E... mouse events after the keys, 150 ms apart: dB.X.Y = button
  *                B (1 left, 2 middle, 3 right) down at window pixel X,Y,
  *                uB.X.Y = up, mX.Y = move
- *   -keys=K,K... SDL keycodes pressed after loading (e.g. 1073741923 = the
+ *   -keys=K,K... SDL keycodes pressed after loading, each SYM or
+ *                SYM:SCANCODE:MODS (KMOD_* bits), or wMS = wait MS
+ *                milliseconds (e.g. 1073741923 = the
  *                numpad's period: edit / jam mode)
  *   -stopped     the host's transport stays stopped (MIDI still comes at
  *                its beats, as played live)
@@ -347,9 +349,21 @@ int main(int argc, char **argv)
     while (*k)
     {
       gtcore_inputevent in;
+      char *end;
+      if (*k == 'w')
+      {
+        // wMS: a pause of MS milliseconds
+        sleepms(atoi(k + 1));
+        while ((*k) && (*k != ',')) k++;
+        if (*k == ',') k++;
+        continue;
+      }
       memset(&in, 0, sizeof in);
       in.type = GTIN_KEYDOWN;
-      in.sym = atoi(k);
+      // SYM, or SYM:SCANCODE:MODS (e.g. 1073741919:95:64 = CTRL + numpad 7)
+      in.sym = (int)strtol(k, &end, 10);
+      if (*end == ':') in.scancode = (int)strtol(end + 1, &end, 10);
+      if (*end == ':') in.mods = (int)strtol(end + 1, &end, 10);
       for (inst = 0; inst < instances; inst++) cores[inst].input(&in);
       sleepms(100);
       in.type = GTIN_KEYUP;

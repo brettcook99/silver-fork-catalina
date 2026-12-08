@@ -4,8 +4,9 @@ name: macOS plugin build
 # the AAX SDK is given), universal (Intel + Apple Silicon), macOS 10.15 or
 # later: SDL2 (static, plugin settings), the core library gtcore.dylib, then
 # the JUCE plugin. Checks the core library (no Objective-C classes, renders a
-# song without a host), validates the AU with auval, ad-hoc signs the bundles
-# and uploads them as an artifact.
+# song and the SID Designer's browser pages without a host), validates the AU
+# with auval and a host's open / close / quit, ad-hoc signs the bundles and
+# uploads them as an artifact.
 #
 # The AAX plugin: put the AAX SDK zip at a URL the runner can read and set the
 # repository secret AAX_SDK_URL to it (the SDK's licence doesn't allow
@@ -107,6 +108,30 @@ jobs:
           cmp "$t/dojo.wav" "$t/both.wav.1.wav"
           if cmp -s "$t/consultant.wav" "$t/dojo.wav"; then echo "::error::the two songs render the same"; exit 1; fi
 
+      - name: SID Designer pictures (BROWSER and SID pages)
+        run: |
+          set -euo pipefail
+          lib="$PWD/build/core/gtcore.dylib"; t="$PWD/build/test"; render="$PWD/build/core/gtcore_render"
+          # Both browsers start in the home folder: test folders that sort first
+          b="$HOME/AAA-LEADS"; s="$HOME/AAA-0SIDS"
+          mkdir -p "$b" "$s"
+          cp examples/sfx_arp1.ins "$b/Airwolf Lead.ins"
+          cp examples/sfx_gun.ins "$b/Battle Lead.ins"
+          cp examples/sfx_arp2.ins "$b/Lyra's Lute Lead.ins"
+          cp src/tests/sid2sng/build/captured.sid "$s/Captured.sid"
+          cp src/tests/sid2sng/build/exact.sid "$s/Consultant.sid"
+          # CTRL + numpad 7 opens the designer on BROWSER; CTRL+DOWN picks a
+          # folder (or a SID: AAA-0SIDS first, then AAA-LEADS), DOWN tries an
+          # instrument, ALT+LEFT = SID page, RETURN opens the SID folder
+          designer=1073741919:95:64; down=1073741905; ctrldown=1073741905:81:64; altleft=1073741904:80:256; enter=13:40:0
+          shot() { name="$1"; keys="$2"
+            rm -f /tmp/goattrk2.cfg /tmp/browser-location
+            "$render" "$lib" "$PWD" "$PWD/examples/consultant.sng" "$t/$name.wav"               -seconds=2 -stopped -keys="$keys" -frameend="$t/$name.bmp"
+            test -s "$t/$name.bmp"; }
+          shot designer-browser-first "$designer,w800,$ctrldown,w300,$ctrldown,w500,$down,w800"
+          shot designer-browser-third "$designer,w800,$ctrldown,w300,$ctrldown,w500,$down,w300,$down,w300,$down,w800"
+          shot designer-sid "$designer,w800,$altleft,w500,$ctrldown,w300,$enter,w500,$ctrldown,w300,$ctrldown,w8000"
+
       - name: Plugin (VST3, VST, AU, AAX)
         run: |
           set -euo pipefail
@@ -133,6 +158,30 @@ jobs:
           cp -R "$out"/AU/*.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           auval -v aumu Gtk2 Gtul
+
+      # A host's whole life with the AU (play, editor open and closed), then
+      # quitting with the plugins disposed of and still open: Pro Tools (with
+      # Blue Cat PatchWork) once crashed at quit, in an exit-time free(). On
+      # a crash, lldb's backtrace goes into the test output
+      - name: AU open, close and quit
+        run: |
+          set -uo pipefail
+          t="$PWD/build/test"; mkdir -p "$t"
+          clang -fobjc-arc -arch x86_64 -framework Cocoa -framework AudioToolbox -framework AudioUnit             plugin/tests/au_exit_test.m -o build/au_exit_test
+          failed=0
+          for mode in dispose alive; do
+            for n in 1 2; do
+              MallocScribble=1 MallocErrorAbort=1 build/au_exit_test $mode $n > "$t/au-$mode-$n.txt" 2>&1
+              status=$?
+              echo "au_exit_test $mode $n: status $status"; tail -3 "$t/au-$mode-$n.txt"
+              if [ $status != 0 ]; then
+                failed=1
+                MallocScribble=1 MallocErrorAbort=1 lldb --batch -o run -k "thread backtrace all" -k "quit 1"                   -- build/au_exit_test $mode $n > "$t/lldb-$mode-$n.txt" 2>&1
+                grep -n -A40 'stop reason' "$t/lldb-$mode-$n.txt" | head -80
+              fi
+            done
+          done
+          if [ $failed != 0 ]; then echo "::error::the AU crashed when its host quit"; exit 1; fi
 
       # Artifacts don't keep file permissions (the plugin binaries must stay
       # executable): the bundles go into a zip made with ditto
