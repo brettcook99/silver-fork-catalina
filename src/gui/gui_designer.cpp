@@ -2532,6 +2532,18 @@ static void keeppreview(void)
   sound_unlockplayer();
 }
 
+// A patch from the BROWSER is named after its file ("Airwolf Lead.ins" is
+// AIRWOLF LEAD), not after the name saved inside the file (PULSE 01). Only
+// 15 characters fit
+static void namefromfile(int slot, const char *path)
+{
+  char name[MAX_FILENAME];
+
+  snprintf(name, sizeof name, "%s", gt_basename(path));
+  if (hasext(name, ".ins") || hasext(name, ".inst")) *strrchr(name, '.') = 0;
+  if (name[0]) patch_setname(slot, name, 0);
+}
+
 static void playpreview(void)
 {
   int k;
@@ -2569,6 +2581,7 @@ static void previewfile(const char *path)
     brrescan = true;
     return;
   }
+  namefromfile(slot, path);
   pv.sum = songsum();
   pv.active = true;
   playpreview();
@@ -2591,7 +2604,7 @@ static void loadfile(const char *path)
   cancelpreview();
   closeedit();
   openedit();
-  gt_loadinstrument(path, slot);
+  if (gt_loadinstrument(path, slot)) namefromfile(slot, path);
   closeedit();
 }
 
@@ -2665,6 +2678,19 @@ static void listselection(int x, int y, int edge, bool scrollbar)
   if (scrollbar) put(end - 1, y, SC_3EIGHTHS_RIGHT, BLUE, LIGHTBLUE);
 }
 
+// "23 INSTRUMENTS" on the REFRESH row of both browsers, ending under the end
+// of the BROWSER's AD SR column, the number in the patch number's yellow
+#define COUNT_END 77
+static void countlabel(int count)
+{
+  char number[16];
+  const char *word = count == 1 ? " INSTRUMENT" : " INSTRUMENTS";
+
+  snprintf(number, sizeof number, "%d", count);
+  int x = COUNT_END - (int)strlen(number) - (int)strlen(word);
+  print(print(x, PAGE_Y + 2, number, YELLOW), PAGE_Y + 2, word, GREY);
+}
+
 static void drawbrowserpage(void)
 {
   char text[MAX_PATHNAME + 8];
@@ -2693,18 +2719,15 @@ static void drawbrowserpage(void)
     if (brfoldersel >= 0) snprintf(brselect, sizeof brselect, "%s", brfolders[brfoldersel].name);
     scanbrowserfolders();
   }
-  snprintf(text, sizeof text, "%d INSTRUMENT%s", brfiles, brfiles == 1 ? "" : "S");
-  print(COLS - 2 - (int)strlen(text), PAGE_Y + 2, text, GREY);
-  // Clicking the folder column heading returns to the root's instruments.
-  if (over(2, BR_LISTY - 1, 4, 1))
+  countlabel(brfiles);
+  // No column headings. Clicking the empty row above the folders (where
+  // NAME was) still returns to the root's own instruments, as CTRL+UP
+  // above the first folder does
+  if (over(2, BR_LISTY - 1, BR_W - 4, 1))
   {
     tip("SHOW THE INSTRUMENTS IN THE CURRENT DIRECTORY");
     if (in.clicked) selectfolder(-1);
   }
-  print(2, BR_LISTY - 1, "NAME", GREY);
-  print(BR_W + 2, BR_LISTY - 1, "NAME", GREY);
-  print(56, BR_LISTY - 1, "INSTRUMENT", GREY);
-  print(72, BR_LISTY - 1, "AD SR", GREY);
 
   if (over(1, BR_LISTY, BR_W - 2, BR_ROWS) && in.wheel) brfolderscroll -= in.wheel > 0 ? 3 : -3;
   listscroll(BR_W - 2, brfoldercount, &brfolderscroll);
@@ -2953,8 +2976,9 @@ static void drawsidpage(void)
     if (sisel >= 0 && !sifiles[sisel].dir) selectsid(sisel, true);
     else sirescan = true;
   }
-  print(2, BR_LISTY - 1, "NAME", GREY);
-  print(split + 2, BR_LISTY - 1, "NAME", GREY);
+  // The selected SID's instruments, counted as in the BROWSER (once its
+  // analysis has finished)
+  if (!sithread && sipath[0]) countlabel(sibank.count);
   if (over(1, BR_LISTY, split - 2, BR_ROWS) && in.wheel) siscroll -= in.wheel > 0 ? 3 : -3;
   listscroll(split - 2, sicount, &siscroll);
   for (int r = 0; r < BR_ROWS && r + siscroll < sicount; r++)
