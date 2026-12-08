@@ -143,7 +143,7 @@ static NSTextField *label(NSView *parent, NSString *text, CGFloat x, CGFloat y, 
   [panel addPopup:g x:112 y:212 width:150 options:@[@"44100", @"48000"] selected:rateText
     preference:GTPrefRate enabled:!hosted];
   label(g, @"Buffer Size:", 12, 186, 130);
-  NSMutableArray *sizes = [@[@0, @32, @64, @128, @256, @512] mutableCopy];
+  NSMutableArray *sizes = [@[@0, @16, @32, @64, @128, @256, @512] mutableCopy];
   if (![sizes containsObject:@(buffer)]) {
     [sizes addObject:@(buffer)];
     [sizes sortUsingSelector:@selector(compare:)];

@@ -62,6 +62,9 @@ int main(void)
       if (!hosted) {
         slider.integerValue = 1;
         [slider sendAction:slider.action to:slider.target];
+        assert(changed == GTPrefBuffer && [value isEqualToString:@"16"]);
+        slider.integerValue = 2;
+        [slider sendAction:slider.action to:slider.target];
         assert(changed == GTPrefBuffer && [value isEqualToString:@"32"]);
       }
       [midi selectItemWithTitle:@"Keys"];
