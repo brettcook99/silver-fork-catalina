@@ -11,6 +11,21 @@
 // A button of the MIDI controller device (a note: value = velocity, 0 = let
 // go), see midi_controllerdevice
 #define MIDI_TRANSPORT 4
+// A sustain pedal release. The editor records a pattern keyoff.
+#define MIDI_PEDALUP 5
+
+typedef struct
+{
+  unsigned char down[16];
+  unsigned char held[16][128];
+} MIDI_SUSTAIN;
+
+// Each input stream owns its state. A note-on clears a deferred release for
+// the same key. MIDI_NOTEOFF returns 1 when the pedal defers that release.
+int midi_sustainnote(MIDI_SUSTAIN *sustain, int channel, int note, int event);
+// Returns -1 without a pedal-up transition, or the number of deferred
+// note-offs copied to notes on pedal-up.
+int midi_sustainpedal(MIDI_SUSTAIN *sustain, int channel, int value, unsigned char notes[128]);
 
 // Device names (as the system gives them) are at most this long
 #define MIDI_DEVICENAMELEN 256

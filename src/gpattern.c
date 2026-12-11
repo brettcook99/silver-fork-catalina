@@ -356,8 +356,8 @@ static void midipolynote(int note)
 // pedal's MIDI channel plays, as its notes go there (MIDI CURSOR: the
 // cursor's track, or from it on 2-3 PATTERNS; MIDI INPUT 1-3: the channel's
 // tracks). While recording (following the playback) on the row playing,
-// else in edit mode at the cursor's row (the cursor moves on). Their notes
-// are let go, also in jam mode
+// else in edit mode at the cursor's row (the cursor moves on). MIDI input
+// has already released the notes held by the pedal.
 static void pedalkeyoff(void)
 {
   int voices[MAX_CHN];
@@ -385,7 +385,6 @@ static void pedalkeyoff(void)
       }
       atcursor = 1;
     }
-    playtestnote(KEYOFF, 0, v);
   }
   if ((atcursor) && (autoadvance < 2)) noteadvance();
 }

@@ -6,8 +6,8 @@
 // a queue, which the editor reads once per frame. So are the note on / off
 // messages of the MIDI controller device chosen there (the transport
 // buttons), as MIDI_TRANSPORT: they play nothing (its knobs work as the
-// input device's). The sustain pedal (CC 64) is a control change too (the
-// editor enters a note off when it is let go). Notes are played at once as they are queued, by the
+// input device's). CC 64 defers note-offs until the pedal comes up.
+// Notes are played at once as they are queued, by the
 // editor's note hook (midi_setnotehook()): waiting for the editor's next
 // frame made them up to a frame late, unevenly.
 // The MIDI system calls us from its own thread, so the queue (and the
@@ -45,6 +45,28 @@ void midi_updatesidcontroller(int active)
 }
 #endif
 
+int midi_sustainnote(MIDI_SUSTAIN *sustain, int channel, int note, int event)
+{
+  unsigned char *held = &sustain->held[channel][note & 0x7f];
+
+  *held = (event == MIDI_NOTEOFF) && sustain->down[channel];
+  return *held;
+}
+
+int midi_sustainpedal(MIDI_SUSTAIN *sustain, int channel, int value, unsigned char notes[128])
+{
+  int down = value >= 64;
+  int released = !down && sustain->down[channel];
+  int n = 0, k;
+
+  sustain->down[channel] = down;
+  if (!released) return -1;
+  for (k = 0; k < 128; k++)
+    if (sustain->held[channel][k]) notes[n++] = k;
+  memset(sustain->held[channel], 0, sizeof sustain->held[channel]);
+  return n;
+}
+
 #if defined(__APPLE__) || defined(__WIN32__) || defined(_WIN32)
 #define MIDI_SUPPORTED
 #endif
@@ -66,6 +88,7 @@ static int midilastvalue = 0;
 static int midilastchannel = 0;
 static volatile unsigned midiqueuewrite = 0;
 static volatile unsigned midiqueueread = 0;
+static MIDI_SUSTAIN inputsustain;
 static volatile int midiqueuelock = 0;
 static int mididevices = 0;
 
@@ -76,14 +99,11 @@ void midi_pushevent_ch(int type, int channel, int data1, int data2)
   midi_pushevent_at(type, channel, data1, data2, SDL_GetTicks());
 }
 
-// The same, for an event that came at time (SDL_GetTicks() milliseconds)
-void midi_pushevent_at(int type, int channel, int data1, int data2, unsigned time)
+static void midi_queuelocked(int type, int channel, int data1, int data2, unsigned time)
 {
   unsigned next;
   int assign = 0;
 
-  while (__sync_lock_test_and_set(&midiqueuelock, 1))
-    ;
   // The note sounds now (even if the queue is full)
   if ((midi_notehook) && ((type == MIDI_NOTEON) || (type == MIDI_NOTEOFF)))
     assign = midi_notehook(type, channel & 0xf, data1 & 0x7f, time);
@@ -96,7 +116,14 @@ void midi_pushevent_at(int type, int channel, int data1, int data2, unsigned tim
     __sync_synchronize();
     midiqueuewrite = next;
   }
-  __sync_lock_release(&midiqueuelock);
+}
+
+// The same, for an event that came at time (SDL_GetTicks() milliseconds)
+void midi_pushevent_at(int type, int channel, int data1, int data2, unsigned time)
+{
+  midi_lock();
+  midi_queuelocked(type, channel, data1, data2, time);
+  midi_unlock();
 }
 
 void midi_setnotehook(int (*hook)(int type, int channel, int note, unsigned time))
@@ -126,30 +153,34 @@ int midi_eventassign(void)
 #define MIDIROLE_INPUT 1
 #define MIDIROLE_CONTROLLER 2
 
-// A message of the input device (or the test hooks): notes and knobs (the
-// sustain pedal, CC 64, is a knob here: the editor enters a note off when it
-// is let go, see input_nextmidi())
+// A message of the input device (or the test hooks).
 void midi_inputmessage(int status, int data1, int data2)
 {
   int channel = status & 0x0f;
+  int type = status & 0xf0;
+  unsigned time = SDL_GetTicks();
 
-  switch (status & 0xf0)
+  midi_lock();
+  if ((type == 0x90) || (type == 0x80))
   {
-    case 0x90:
-    if (data2)
-    {
-      midi_pushevent_ch(MIDI_NOTEON, channel, data1, data2);
-      break;
-    }
-    // Note on with velocity 0 is a note off
-    case 0x80:
-    midi_pushevent_ch(MIDI_NOTEOFF, channel, data1, 0);
-    break;
+    int event = (type == 0x90 && data2) ? MIDI_NOTEON : MIDI_NOTEOFF;
 
-    case 0xb0:
-    midi_pushevent_ch(MIDI_CONTROL, channel, data1, data2);
-    break;
+    if (!midi_sustainnote(&inputsustain, channel, data1, event))
+      midi_queuelocked(event, channel, data1, event == MIDI_NOTEON ? data2 : 0, time);
   }
+  else if ((type == 0xb0) && (data1 == 64))
+  {
+    unsigned char notes[128];
+    int n = midi_sustainpedal(&inputsustain, channel, data2, notes);
+    int k;
+
+    for (k = 0; k < n; k++)
+      midi_queuelocked(MIDI_NOTEOFF, channel, notes[k], 0, time);
+    if (n >= 0) midi_queuelocked(MIDI_PEDALUP, channel, 64, 0, time);
+  }
+  else if (type == 0xb0)
+    midi_queuelocked(MIDI_CONTROL, channel, data1, data2, time);
+  midi_unlock();
 }
 
 static void midi_handlemessage(int role, int status, int data1, int data2)
@@ -166,7 +197,7 @@ static void midi_handlemessage(int role, int status, int data1, int data2)
 #endif
     if ((status & 0xf0) == 0x90) midi_pushevent_ch(MIDI_TRANSPORT, channel, data1, data2);
     else if ((status & 0xf0) == 0x80) midi_pushevent_ch(MIDI_TRANSPORT, channel, data1, 0);
-    else if ((status & 0xf0) == 0xb0) midi_pushevent_ch(MIDI_CONTROL, channel, data1, data2);
+    else if ((status & 0xf0) == 0xb0) midi_inputmessage(status, data1, data2);
     return;
   }
   midi_inputmessage(status, data1, data2);

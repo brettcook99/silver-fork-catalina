@@ -78,7 +78,7 @@ static const HelpLine generallines[] = {
   { "SHIFT+F9", "Toggle reSID interpolation" },
   { "NUMPAD 0", "Play from the cursor / stop, like SPACE" },
   { "ESC, NUMPAD .", "Edit mode / jam mode (the middle mouse button too)" },
-  { "SUSTAIN PEDAL", "MIDI CC 64 let go (127 to 0): a keyoff (---) on the MIDI channel's tracks, as CTRL+SHIFT+RETURN enters (while recording on the row playing); pressing it (127) does nothing" },
+  { "SUSTAIN PEDAL", "CC 64 holds released MIDI keys while down (127). Pedal-up (0) releases those notes and enters a keyoff (---) in edit mode, on the row playing when following playback." },
   { "ALT+NUMPAD 1-3", "MIDI input on 1-3 tracks (OPTION on macOS)" },
   { "CTRL+NUMPAD 1-3", "Go to track 1 / 2 / 3 in the pattern editor" },
   { "SHIFT+, .", "Move the song start position & restart" },
