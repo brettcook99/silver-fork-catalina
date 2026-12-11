@@ -36,7 +36,7 @@ jobs:
           clang "${flags[@]}" -framework CoreMIDI -framework CoreFoundation \
             src/tests/macos/midi-sustain.c src/gmidi.c -o "$RUNNER_TEMP/gt-midi-test"
           "$RUNNER_TEMP/gt-midi-test"
-          clang "${flags[@]}" -framework CoreAudio -framework AudioUnit -framework AudioToolbox \
+          clang "${flags[@]}" -framework CoreAudio -framework AudioUnit -framework AudioToolbox -framework CoreFoundation \
             src/tests/macos/audio.c src/bme/bme_snd.c -o "$RUNNER_TEMP/gt-audio-test"
           SDL_AUDIODRIVER=dummy "$RUNNER_TEMP/gt-audio-test" dummy
           GT_AUDIOLOG=1 "$RUNNER_TEMP/gt-audio-test" 2>&1 | tee "$RUNNER_TEMP/gt-audio.log"
