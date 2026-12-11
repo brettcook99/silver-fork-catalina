@@ -55,6 +55,7 @@ static int wasplaying = 0;
 // Notes sounding from the routed MIDI channels (the voice's note, 0 = none),
 // and whether that note was recorded (its note-off is recorded then)
 static int routednote[MAX_CHN];
+static int routedchannel[MAX_CHN];
 static int routedrecorded[MAX_CHN];
 
 // Notes that come just before the song's first row while following the host
@@ -98,7 +99,7 @@ static int spreadturn[MAX_CHN + 1];
 static unsigned spreadage[MAX_CHN];
 static unsigned spreadclock = 0;
 // Whether each MIDI channel's sustain pedal (CC 64) is down
-static unsigned char pedaldown[16];
+static MIDI_SUSTAIN hostsustain;
 
 // Program changes: the instrument each MIDI channel's notes play and are
 // recorded with (0 = the instrument chosen in the editor). Saved with the
@@ -465,17 +466,13 @@ static int spreadvoice(int ch)
   return v;
 }
 
-// The voice playing a note from MIDI channel ch (of its group's), -1 if none
+// The voice playing this MIDI key, even if the cursor has since moved.
 static int spreadfind(int ch, int note)
 {
-  int voices[MAX_CHN];
-  int n = midigroupvoices(ch, voices);
-  int k;
+  int c;
 
-  for (k = 0; k < n; k++)
-  {
-    if (routednote[voices[k]] == note) return voices[k];
-  }
+  for (c = 0; c < MAX_CHN; c++)
+    if ((routedchannel[c] == ch) && (routednote[c] == note)) return c;
   return -1;
 }
 
@@ -550,7 +547,7 @@ static void startnotes(void)
       if (startreleased[c])
       {
         releasenote(c);
-        if (gtsync_recordoff) recordnote(c, KEYOFF, 0, chn[c].rowlen, state);
+        if ((startreleased[c] == 2) || (gtsync_recordoff)) recordnote(c, KEYOFF, 0, chn[c].rowlen, state);
       }
       startnote[c] = 0;
     }
@@ -563,7 +560,10 @@ static void routednoteon(int ch, int note, double framefraction)
 {
   int playing = (songinit != PLAY_STOPPED);
   int ins = programinstr(ch);
-  int c = spreadvoice(ch);
+  int c = spreadfind(ch, note);
+
+  if (c < 0) c = spreadvoice(ch);
+  routedchannel[c] = ch;
 
   // Before the song's first row: close to it (half a row) it belongs to the
   // first row
@@ -578,7 +578,7 @@ static void routednoteon(int ch, int note, double framefraction)
   recordnote(c, note, ins, framefraction, recordstate(playing));
 }
 
-static void routednoteoff(int ch, int note, double framefraction)
+static void routednoteoff(int ch, int note, double framefraction, int pedalup)
 {
   int playing = (songinit != PLAY_STOPPED);
   int c = spreadfind(ch, note);
@@ -588,11 +588,11 @@ static void routednoteoff(int ch, int note, double framefraction)
   // Before its row: let go after it has started there
   if (startnote[c] == note)
   {
-    startreleased[c] = 1;
+    startreleased[c] = pedalup ? 2 : 1;
     return;
   }
   releasenote(c);
-  if ((gtsync_recordoff) && (routedrecorded[c])) recordnote(c, KEYOFF, 0, framefraction, recordstate(playing));
+  if ((!pedalup) && (gtsync_recordoff) && (routedrecorded[c])) recordnote(c, KEYOFF, 0, framefraction, recordstate(playing));
   routedrecorded[c] = 0;
 }
 
@@ -652,64 +652,69 @@ static void startheld(void)
 
     if ((note < FIRSTNOTE) || (note > LASTNOTE)) continue;
     if (h->ev == MIDI_NOTEON) routednoteon(h->ch, note, 0.0);
-    else if (h->ev == MIDI_NOTEOFF) routednoteoff(h->ch, note, 0.0);
+    else if (h->ev == MIDI_NOTEOFF) routednoteoff(h->ch, note, 0.0, h->data2);
   }
   heldcount = 0;
+}
+
+// The routed path can act at the exact sample from the host. In stopped
+// edit mode the editor owns the cursor and pattern insertion instead.
+static void dispatchnote(int event, int ch, int key, int velocity, double fraction, int pedalup)
+{
+  int voices[MAX_CHN];
+  int spread = (midigroupof(ch)) || (midigroupvoices(ch, voices) > 1);
+  int playing = (songinit != PLAY_STOPPED);
+  int note = FIRSTNOTE + key - 12;
+
+  if ((note < FIRSTNOTE) || (note > LASTNOTE)) return;
+  if ((!gui_designeractive()) && (spread))
+  {
+    if ((!recordmode) || (playing) || (following))
+    {
+      if (event == MIDI_NOTEON) routednoteon(ch, note, fraction);
+      else routednoteoff(ch, note, fraction, pedalup);
+      return;
+    }
+    if (syncing)
+    {
+      holdevent(event, ch, key, pedalup ? 1 : velocity);
+      return;
+    }
+  }
+  midi_pushevent_ch(event, ch, key, velocity);
 }
 
 static void handlemidi(const gtcore_midi *m, double framefraction)
 {
   int type = m->status & 0xf0;
   int ch = m->status & 0x0f;
-  int ev;
-  int spread;
 
-  // The sustain pedal (CC 64, each MIDI channel's own): letting it go (127
-  // to 0) puts a note off (---) in, as CTRL+SHIFT+RETURN does; pressing it
-  // does nothing (nor does the 0 a DAW sends when it stops, unless the pedal
-  // was down). On a channel played here
-  // (MIDI INPUT 1-3, 2-3 PATTERNS) while playing, following the DAW or in
-  // jam mode, its voices' notes are let go and, recording, the --- goes on
-  // the row playing, at the pedal's time. Otherwise the editor enters it as
-  // the standalone program does (at the cursor's row, the cursor moves on)
   if ((type == 0xb0) && (m->data1 == 64))
   {
-    int down = m->data2 >= 64;
-    int released = (!down) && (pedaldown[ch]);
+    unsigned char notes[128];
+    int count = midi_sustainpedal(&hostsustain, ch, m->data2, notes);
     int voices[MAX_CHN];
     int playing = (songinit != PLAY_STOPPED);
-    int n, k;
+    int n, spread, k;
 
-    pedaldown[ch] = (unsigned char)down;
-    if (!released) return;
-    spread = (midigroupof(ch)) || (midigroupvoices(ch, voices) > 1);
+    if (count < 0) return;
+    for (k = 0; k < count; k++)
+      dispatchnote(MIDI_NOTEOFF, ch, notes[k], 0, framefraction, 1);
+
+    if (gui_designeractive()) return;
     n = midigroupvoices(ch, voices);
-    if ((!gui_designeractive()) && (spread) && ((!recordmode) || (playing) || (following)))
+    spread = midigroupof(ch) || n > 1;
+    if ((spread) && ((!recordmode) || (playing) || (following)))
     {
+      int state = recordstate(playing);
+
       for (k = 0; k < n; k++)
-      {
-        int c = voices[k];
-        if ((c < 0) || (c >= MAX_CHN)) continue;
-        if (startnote[c]) startreleased[c] = 1;
-        releasenote(c);
-        routednote[c] = 0;
-        routedrecorded[c] = 0;
-        if (recordstate(playing)) recordnote(c, KEYOFF, 0, framefraction, recordstate(playing));
-      }
-      return;
+        recordnote(voices[k], KEYOFF, 0, framefraction, state);
     }
-    // The editor enters it when its pedal goes up after going down
-    // (input_nextmidi()): it gets both, the press having stayed here
-    if ((spread) && (recordmode) && (!playing) && (!following) && (syncing))
-    {
-      holdevent(MIDI_CONTROL, ch, 64, 127);
-      holdevent(MIDI_CONTROL, ch, 64, 0);
-    }
+    else if ((spread) && (syncing))
+      holdevent(MIDI_PEDALUP, ch, 64, 0);
     else
-    {
-      midi_pushevent_ch(MIDI_CONTROL, ch, 64, 127);
-      midi_pushevent_ch(MIDI_CONTROL, ch, 64, 0);
-    }
+      midi_pushevent_ch(MIDI_PEDALUP, ch, 64, 0);
     return;
   }
 
@@ -736,44 +741,15 @@ static void handlemidi(const gtcore_midi *m, double framefraction)
     return;
   }
 
-  if (type == 0x90) ev = m->data2 ? MIDI_NOTEON : MIDI_NOTEOFF;
-  else if (type == 0x80) ev = MIDI_NOTEOFF;
-  else if (type == 0xb0) ev = MIDI_CONTROL;
-  else return;
-
-  // With MIDI INPUT 1-3 (see midiinputsel) MIDI channels 1-3 play (and record)
-  // voices 1-3 here, in time with the player, each on its 1-3 PATTERNS: on
-  // 2-3 the channel's notes are shared out to its voices, so that one DAW
-  // track can play chords and overlapping notes. Other MIDI channels (and
-  // every one with MIDI CURSOR) go to the cursor's voice, or on 2-3 PATTERNS
-  // are shared out from it, the same way. In edit mode without playback
-  // (the host stopped) they are entered at the cursor's row like notes from
-  // a MIDI keyboard, a moment later (see holdevent()); so they are in the
-  // SID designer
+  if ((type == 0x90) || (type == 0x80))
   {
-    int voices[MAX_CHN];
-    spread = (midigroupof(ch)) || (midigroupvoices(ch, voices) > 1);
-  }
-  if ((!gui_designeractive()) && (spread))
-  {
-    int playing = (songinit != PLAY_STOPPED);
+    int event = (type == 0x90 && m->data2) ? MIDI_NOTEON : MIDI_NOTEOFF;
 
-    if ((ev != MIDI_CONTROL) && (recordmode) && (!playing) && (!following) && (syncing))
-    {
-      holdevent(ev, ch, m->data1, m->data2);
-      return;
-    }
-    if ((ev != MIDI_CONTROL) && ((!recordmode) || (playing) || (following)))
-    {
-      int note = FIRSTNOTE + m->data1 - 12;
-
-      if ((note < FIRSTNOTE) || (note > LASTNOTE)) return;
-      if (ev == MIDI_NOTEON) routednoteon(ch, note, framefraction);
-      else routednoteoff(ch, note, framefraction);
-      return;
-    }
+    if (!midi_sustainnote(&hostsustain, ch, m->data1, event))
+      dispatchnote(event, ch, m->data1, event == MIDI_NOTEON ? m->data2 : 0, framefraction, 0);
   }
-  midi_pushevent_ch(ev, ch, m->data1, m->data2);
+  else if (type == 0xb0)
+    midi_pushevent_ch(MIDI_CONTROL, ch, m->data1, m->data2);
 }
 
 /*
