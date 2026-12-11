@@ -39,10 +39,6 @@ int midinoteoff = 0;
 // The sustain pedal (MIDI CC 64) was let go: a note off (---) in the
 // pattern editor, as CTRL+SHIFT+RETURN enters
 int midikeyoff = 0;
-// Whether each MIDI channel's pedal is down (only letting it go after it was
-// down counts: a pedal may send many values while it is down, and a DAW
-// sends 0 at stop whether it was down or not)
-static unsigned char midipedal[16];
 unsigned midinotetime = 0;
 // Where the note hook (goattrk2.c midinotehook()) sent the note, and whether
 // it has played it already (MIDIASSIGN_...)
@@ -401,6 +397,15 @@ int input_nextmidi(void)
       controllerbutton(midinote, midi_eventvalue());
       continue;
     }
+    if (event == MIDI_PEDALUP)
+    {
+      if (gui_designeractive()) continue;
+      midikeyoff = 1;
+      midinotetime = midi_eventtime();
+      midinotechannel = midi_eventchannel();
+      midinoteassign = 0;
+      return 1;
+    }
     // Control changes (knobs) go to the SID designer at once, if it is
     // shown. In the tracker CC 1 (the mod wheel) scrolls the pattern, CC 60
     // chooses the instrument, CC 90 sets the value of the effect picked in
@@ -408,27 +413,6 @@ int input_nextmidi(void)
     // cutoff and resonance as in the SID designer; the others are dropped
     if (event == MIDI_CONTROL)
     {
-      // CC 64 (the sustain pedal): pressing it (127) does nothing; letting
-      // it go (127 -> 0) enters a note off (---) in the pattern editor, as
-      // CTRL+SHIFT+RETURN does: at the cursor (which moves on) or, while
-      // recording, on the row playing
-      if (midinote == 64)
-      {
-        int ch = midi_eventchannel() & 0xf;
-        int down = midi_eventvalue() >= 64;
-        int released = (!down) && (midipedal[ch]);
-
-        midipedal[ch] = down;
-        if ((released) && (!gui_designeractive()))
-        {
-          midikeyoff = 1;
-          midinotetime = midi_eventtime();
-          midinotechannel = ch;
-          midinoteassign = 0;
-          return 1;
-        }
-        continue;
-      }
       if (gui_designeractive()) gui_designermidicc(midinote, midi_eventvalue());
       else if (midinote == 1) patternmodwheel(midi_eventvalue());
       else if (midinote == 60) instrumentknob(midi_eventvalue());

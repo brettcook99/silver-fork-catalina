@@ -1448,9 +1448,9 @@ int numpadcommands(void)
 // queue's lock: the editor changes it only under that lock.
 // MIDI keys held down: the channel each plays on + 1 (-1 = left out of the
 // chord, 0 = not held)
-static int midiheldchn[LASTNOTE + 1];
+static int midiheldchn[16][LASTNOTE + 1];
 static int midiheldcount = 0;
-// The MIDI note each channel plays (0 = none)
+// The MIDI key assigned to each voice, including its source channel.
 static int midichnnote[MAX_CHN];
 // The chord being played: notes so far, its channels (bits) and when its
 // first key was struck
@@ -2779,6 +2779,7 @@ void resorestored(void)
 static int midinotehook(int type, int channel, int midinote, unsigned time)
 {
 	int note = FIRSTNOTE + midinote - 12;
+	int midikey = (channel << 8) | note;
 	int designer = gui_designeractive();
 	int chn, first = 1, mask = 0, routed = 0, played = 0, rec = 0;
 
@@ -2789,13 +2790,13 @@ static int midinotehook(int type, int channel, int midinote, unsigned time)
 		// Releasing a key releases its note, like on a synth, unless another
 		// key has taken the channel meanwhile (the instrument designer lets
 		// go of its own notes)
-		if (midiheldchn[note])
+		if (midiheldchn[channel][note])
 		{
-			int c = midiheldchn[note] - 1;
+			int c = midiheldchn[channel][note] - 1;
 
-			midiheldchn[note] = 0;
+			midiheldchn[channel][note] = 0;
 			if (midiheldcount > 0) midiheldcount--;
-			if ((c >= 0) && (midichnnote[c] == note))
+			if ((c >= 0) && (midichnnote[c] == midikey))
 			{
 				if (!designer) releasenote(c);
 				midichnnote[c] = 0;
@@ -2856,9 +2857,9 @@ static int midinotehook(int type, int channel, int midinote, unsigned time)
 	if ((chn < 0) || (chn >= MAX_CHN)) chn = -1;
 
 	// A key that sends note-on twice is counted once
-	if (!midiheldchn[note]) midiheldcount++;
-	midiheldchn[note] = (chn >= 0) ? chn + 1 : -1;
-	if (chn >= 0) midichnnote[chn] = note;
+	if (!midiheldchn[channel][note]) midiheldcount++;
+	midiheldchn[channel][note] = (chn >= 0) ? chn + 1 : -1;
+	if (chn >= 0) midichnnote[chn] = midikey;
 
 	// It sounds now. The instrument designer plays its whole patch (when the
 	// editor gets to the note), the song name editor nothing
