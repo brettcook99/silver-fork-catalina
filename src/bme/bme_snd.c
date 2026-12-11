@@ -205,14 +205,15 @@ static AudioDeviceID snd_cadefaultdevice(void)
     return device;
 }
 
-// Asks the device for the buffer length wanted. This counts the device's own
-// samples, so it is scaled if the device runs at another rate than the mixer.
 static const AudioObjectPropertyAddress snd_cabufferaddress =
 {
     kAudioDevicePropertyBufferFrameSize,
     kAudioObjectPropertyScopeGlobal,
     CA_MAINELEMENT
 };
+
+// Asks the device for the buffer length wanted. This counts the device's own
+// samples, so it is scaled if the device runs at another rate than the mixer.
 static void snd_casetbuffer(AudioDeviceID device)
 {
     AudioValueRange range;
@@ -221,10 +222,10 @@ static void snd_casetbuffer(AudioDeviceID device)
     UInt32 actual = 0;
     int c;
 
-    snd_caget(device, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeOutput, &rate, sizeof rate);
+    snd_caget(device, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, &rate, sizeof rate);
     if (rate <= 0) rate = desired.freq;
     wanted = (UInt32)(desired.samples * rate / desired.freq + 0.999);
-    if (snd_caget(device, kAudioDevicePropertyBufferFrameSizeRange, kAudioObjectPropertyScopeOutput, &range, sizeof range))
+    if (snd_caget(device, kAudioDevicePropertyBufferFrameSizeRange, kAudioObjectPropertyScopeGlobal, &range, sizeof range))
     {
         if (wanted < range.mMinimum) wanted = (UInt32)range.mMinimum;
         if (wanted > range.mMaximum) wanted = (UInt32)range.mMaximum;
@@ -235,12 +236,12 @@ static void snd_casetbuffer(AudioDeviceID device)
         // The change can take a moment to arrive
         for (c = 0; c < 20; c++)
         {
-            if ((snd_caget(device, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeOutput, &actual, sizeof actual)) &&
+            if ((snd_caget(device, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, &actual, sizeof actual)) &&
                 (actual == wanted)) break;
             SDL_Delay(5);
         }
     }
-    snd_caget(device, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeOutput, &actual, sizeof actual);
+    snd_caget(device, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, &actual, sizeof actual);
 
     // What the preferences show, in the mixer's samples
     obtained.samples = desired.samples;
@@ -411,8 +412,8 @@ static void snd_calog(void)
     if (!getenv("GT_AUDIOLOG")) return;
 
     snd_cadevicename(snd_cadevice, name, sizeof name);
-    snd_caget(snd_cadevice, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeOutput, &rate, sizeof rate);
-    snd_caget(snd_cadevice, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeOutput, &buffer, sizeof buffer);
+    snd_caget(snd_cadevice, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, &rate, sizeof rate);
+    snd_caget(snd_cadevice, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, &buffer, sizeof buffer);
     snd_caget(snd_cadevice, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, &latency, sizeof latency);
     snd_caget(snd_cadevice, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput, &safety, sizeof safety);
     if (snd_caget(snd_cadevice, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput, &stream, sizeof stream))
