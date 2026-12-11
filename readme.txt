@@ -204,7 +204,7 @@ may want. For example "goattrk2 dojo.sng -s1 -e1" to set 1x-speed mode and SID
 model 8580 and to load "dojo.sng" on startup.
 
 -Axx Set hard restart ADSR parameter in hex. DEFAULT=0F00
--Bxx Set sound buffer length in milliseconds DEFAULT=15
+-Bxx Set sound buffer length in milliseconds DEFAULT=32
 -Cxx Use CatWeasel MK3 PCI SID (0 = off, 1 = on)
 -Dxx Pattern row display (0 = decimal, 1 = hex, 2 = decimal w/dots, 3 = hex w/dots)
 -Exx Set emulated SID model (0 = 6581 1 = 8580) DEFAULT=6581
@@ -278,13 +278,11 @@ with the import options used last. A file dropped on the window is only
 loaded.
 
 Try the command line options if there are any problems. For example, if you
-experience choppy audio you can increase audio buffering with -B option (the
-default is 15 ms, so that notes played on the keyboard or a MIDI keyboard are
-heard right away; it used to be 100 ms, then 25 ms, and a config file still
-holding one of those gets 15). On macOS the sound goes through Core Audio; SDL
-queues two buffers there, or more if they are shorter than 15 ms, so a shorter
-buffer doesn't make the delay shorter. SDL
-seems to have trouble with some soundcards under Windows; you might want to
+experience choppy audio, increase the output buffer in Preferences. On macOS
+the standalone uses Core Audio directly and requests the selected buffer size
+from the device. The device may use a larger minimum. If Core Audio cannot
+open the output, the standalone uses SDL.
+SDL seems to have trouble with some soundcards under Windows; you might want to
 try even a 500ms buffer, or tweak the hardware acceleration level of the
 soundcard (from Control Panel). Also, reSID interpolation will take remarkably
 more CPU time and could cause the sound and/or editing to get choppy.
