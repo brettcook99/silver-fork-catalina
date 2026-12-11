@@ -101,6 +101,16 @@ jobs:
           r "$PWD/examples/consultant.sng" "$t/consultant.wav" -bpm=125 -seconds=4 -frame="$t/editor.bmp"
           r "$PWD/examples/dojo.sng" "$t/dojo.wav" -bpm=125 -seconds=4
           test -s "$t/editor.bmp"
+          # ALT + keypad 2 routes MIDI through the audio thread's two-voice mode.
+          # A short key held by the pedal must sound like a physically held key.
+          sustain=(-bpm=120 -sync=0 -stopped -seconds=2 -block=64 -keys=1073741914:90:768)
+          r "$PWD/examples/consultant.sng" "$t/sustain.wav" "${sustain[@]}" -midi=1:1:60:0.25 -cc=0.75:1:64:127 -cc=2:1:64:0
+          r "$PWD/examples/consultant.sng" "$t/long-key.wav" "${sustain[@]}" -midi=1:1:60:1
+          r "$PWD/examples/consultant.sng" "$t/short-key.wav" "${sustain[@]}" -midi=1:1:60:0.25
+          cmp "$t/sustain.wav" "$t/long-key.wav"
+          if cmp -s "$t/sustain.wav" "$t/short-key.wav"; then
+            echo "::error::the routed MIDI key did not sustain"; exit 1
+          fi
           # Two instances with different songs at once sound exactly as each
           # one alone (each copy of the library has its own song)
           r "$PWD/examples/consultant.sng" "$t/both.wav" -bpm=125 -seconds=4 -instances=2 -song2="$PWD/examples/dojo.sng"
