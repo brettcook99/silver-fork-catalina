@@ -125,11 +125,9 @@ Windows, write files from scripts in binary mode or with `newline=''`.
 
 - **Pro Tools quit crash:** fixed in `vst-plugin` b5ec4b6; waiting for the
   tester to confirm in Pro Tools 20.12 on macOS 10.15.
-- **`macos-coreaudio`:** Core Audio (AUHAL) output for the standalone, to
-  get under SDL2's AudioQueue floor of about 30 ms. It has never played
-  on a real Mac (only tested against a fake audio device), and it is far
-  behind `retro-ui`. `GT_AUDIOLOG=1` prints the device, buffer and output
-  delay. Test on a Mac, then rebase and merge, or drop it.
+- **Standalone low-buffer output:** the macOS standalone uses AUHAL with
+  SDL as a fallback. On real hardware, `GT_AUDIOLOG=1` reports the device,
+  actual buffer size and estimated output delay.
 - **DAW-synced pattern notes** sound one player frame after their beat
   (tick 0 plus the silent test-bit first frame). Undecided: a one-frame
   lead fixes those instruments but makes others early.
